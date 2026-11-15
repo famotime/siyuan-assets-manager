@@ -5,6 +5,7 @@ import {
   vi,
 } from 'vitest'
 import {
+  createWriteQueue,
   mapWithConcurrency,
   normalizeConcurrency,
 } from '../src/utils/concurrency'
@@ -99,5 +100,56 @@ describe('mapWithConcurrency', () => {
     const result = await mapWithConcurrency([], 4, worker as any)
     expect(result).toEqual([])
     expect(worker).not.toHaveBeenCalled()
+  })
+})
+describe('createWriteQueue', () => {
+  it('提交的任务按调用顺序串行执行', async () => {
+    const serializeWrite = createWriteQueue()
+    const order: number[] = []
+
+    const p1 = serializeWrite(async () => {
+      await new Promise((r) => setTimeout(r, 30))
+      order.push(1)
+    })
+    const p2 = serializeWrite(async () => {
+      order.push(2)
+    })
+    const p3 = serializeWrite(async () => {
+      order.push(3)
+    })
+
+    await Promise.all([p1, p2, p3])
+    expect(order).toEqual([1, 2, 3])
+  })
+
+  it('单个任务失败不阻断后续任务', async () => {
+    const serializeWrite = createWriteQueue()
+    const executed: string[] = []
+
+    const failing = serializeWrite(async () => {
+      executed.push('failing')
+      throw new Error('write boom')
+    })
+    const following = serializeWrite(async () => {
+      executed.push('following')
+      return 'ok'
+    })
+
+    await expect(failing).rejects.toThrow('write boom')
+    await expect(following).resolves.toBe('ok')
+    expect(executed).toEqual(['failing', 'following'])
+  })
+
+  it('错误任务之后队列仍保持可继续提交（链不断裂）', async () => {
+    const serializeWrite = createWriteQueue()
+    const boom = serializeWrite(async () => {
+      throw new Error('boom-1')
+    })
+    await expect(boom).rejects.toThrow('boom-1')
+    // 失败后再提交 100 个任务全部正常执行
+    const results = await Promise.all(
+      Array.from({ length: 100 }, (_, i) => serializeWrite(async () => i)),
+    )
+    expect(results).toEqual(Array.from({ length: 100 }, (_, i) => i))
   })
 })

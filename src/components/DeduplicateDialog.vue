@@ -119,6 +119,7 @@
               max="100"
               step="1"
               class="slider-input"
+              :disabled="isScanning || isMerging"
               @change="handleThresholdChange"
             />
             <span class="slider-val">{{ similarityThreshold }}%</span>
@@ -328,6 +329,7 @@
                   v-if="!currentSelectedGroup.isProcessed"
                   class="am-btn am-btn--primary am-btn--sm"
                   :title="t('dedup.mergeGroupTip')"
+                  :disabled="isMerging || isMergingSingle"
                   @click="handleMergeSingleGroup(currentSelectedGroup)"
                 >
                   {{ t('dedup.mergeGroup') }}
@@ -620,6 +622,7 @@ import {
   getAssetBadgeText,
   groupReferencesByDoc,
 } from '../utils/asset-list'
+import { createWriteQueue } from '../utils/concurrency'
 import { showConfirm } from '../utils/confirm'
 import {
   clearFingerprintStore,
@@ -699,6 +702,9 @@ const groupSearchQuery = ref<string>('')
 
 // 归一化执行状态
 const isMerging = ref(false)
+// 单组合并执行标志：与批量合并互斥，防止对同一组并发归一化
+// （输家的 failedItemsCount>0 会把赢家已置 true 的 isProcessed 降级回 false）
+const isMergingSingle = ref(false)
 const mergeProgress = ref({
   current: 0,
   total: 0,
@@ -819,7 +825,7 @@ async function initDialogData() {
 /**
  * 自动同步持久化比对数据
  */
-async function persistCurrentCache() {
+async function doPersistCurrentCache() {
   try {
     await saveDeduplicateCache({
       version: DEDUP_CACHE_VERSION,
@@ -833,6 +839,14 @@ async function persistCurrentCache() {
   }
 }
 
+// 持久化写队列：多处 fire-and-forget 调用与扫描完成路径的 await 调用会竞写
+// 同一缓存文件（整包覆盖写），链式串行避免后写者用旧快照覆盖先写者的增量变更
+const serializePersist = createWriteQueue()
+
+function persistCurrentCache(): Promise<void> {
+  return serializePersist(doPersistCurrentCache)
+}
+
 /**
  * 启动扫描分析
  * @param forceRescan 为 true 时忽略既有分组，重新构建
@@ -840,6 +854,12 @@ async function persistCurrentCache() {
  */
 async function startScan(forceRescan = false, forceRehash = false) {
   if (isScanning.value) return
+  // 合并进行中禁止扫描：扫描完成会整体替换分组对象，在飞的合并持有旧组引用，
+  // 结束时 persistCurrentCache 会把新扫描的分组连同本次合并的 isProcessed 一起覆盖丢失
+  if (isMerging.value) {
+    pushMsg(t('dedup.mergeInProgressScanBlocked'))
+    return
+  }
   if (!forceRescan && !forceRehash && (exactGroups.value.length > 0 || similarGroups.value.length > 0)) {
     return
   }
@@ -959,6 +979,8 @@ function handleCancelScan() {
  * 相似度滑块调整，重新按新阈值计算分析
  */
 async function handleThresholdChange() {
+  // 滑块在扫描/合并期间已禁用，此处为编程兜底：忙时不重扫，避免并发
+  if (isScanning.value || isMerging.value) return
   startScan(true)
 }
 
@@ -966,6 +988,9 @@ async function handleThresholdChange() {
  * 手动切换组内主保留项
  */
 function handleSetCanonical(group: IDuplicateGroup, canonicalName: string) {
+  // 已处理组的文件已被物理删除，改写 canonical 只会持久化一份与现实不符的缓存；
+  // 合并进行中改写会与 normalizeDuplicateGroup 的结果互相覆盖
+  if (group.isProcessed || isMerging.value || isMergingSingle.value) return
   group.canonicalAssetName = canonicalName
   for (const item of group.items) {
     item.isCanonical = item.asset.name === canonicalName
@@ -1031,6 +1056,10 @@ function selectNextPendingGroup() {
  * 合并单个重复组
  */
 async function handleMergeSingleGroup(group: IDuplicateGroup) {
+  // 与批量合并互斥：两个 normalizeDuplicateGroup 并发跑同一组会交错执行
+  // replaceAssetInBlocks/deleteAsset，并产生重叠的删除批次记录
+  if (isMerging.value || isMergingSingle.value) return
+  isMergingSingle.value = true
   try {
     const stats = await normalizeDuplicateGroup(group)
     if (stats.failedItemsCount > 0) {
@@ -1052,6 +1081,8 @@ async function handleMergeSingleGroup(group: IDuplicateGroup) {
   } catch (err) {
     error('[DeduplicateDialog] 单组归一化合并失败:', err)
     pushMsg(t('dedup.mergeErrorMsg'))
+  } finally {
+    isMergingSingle.value = false
   }
 }
 
@@ -1146,6 +1177,12 @@ async function handleOpenDocRef(ref: BlockRef) {
  * 关闭弹窗
  */
 function handleClose() {
+  // 批量归一化进行中禁止关闭：合并续体在后台继续删文件改引用，
+  // 用户对正在进行的破坏性操作失去全部可见性与控制（与回滚执行中阻止关窗同一哲学）
+  if (isMerging.value) {
+    pushMsg(t('dedup.mergeInProgressCloseBlocked'))
+    return
+  }
   handleCancelScan()
   emit('update:visible', false)
 }

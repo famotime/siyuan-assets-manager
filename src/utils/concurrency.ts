@@ -84,3 +84,20 @@ export async function mapWithConcurrency<T, R>(
 
   return results
 }
+
+/**
+ * 创建串行化写队列：提交的异步任务按调用顺序链式执行（前一任务结束后才开始
+ * 下一任务），单个任务失败不阻断后续任务。
+ *
+ * 用于消除对同一持久化文件的并发整包覆盖写——fire-and-forget 的写调用与
+ * await 的写调用交叠时，后写者会用旧快照覆盖先写者的增量变更
+ *（deletion-logger 的 historyWriteQueue 是本模式的既有实例）。
+ */
+export function createWriteQueue(): <T>(task: () => Promise<T>) => Promise<T> {
+  let queue: Promise<unknown> = Promise.resolve()
+  return function serializeWrite<T>(task: () => Promise<T>): Promise<T> {
+    const next = queue.then(task, task)
+    queue = next.catch(() => {})
+    return next
+  }
+}

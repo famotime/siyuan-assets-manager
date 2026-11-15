@@ -208,6 +208,8 @@
   "dedup.mergeErrorMsg": "合并失败，请查看控制台日志",
   "dedup.mergeGroup": "合并当前组",
   "dedup.mergeGroupTip": "将本组多余文件引用替换为主文件并删除冗余",
+  "dedup.mergeInProgressCloseBlocked": "批量归一化正在执行中，请等待完成后再关闭弹窗",
+  "dedup.mergeInProgressScanBlocked": "批量归一化正在执行中，请等待完成后再扫描",
   "dedup.mergePartialMsg": "合并部分完成：{n} 个冗余文件已归一化，{failed} 个未能完成（详见控制台日志）。已改写部分已记录回退日志，可在删除历史中回退。",
   "dedup.mergingProgress": "正在归一化 ({current}/{total})...",
   "dedup.metaFileName": "文件名:",

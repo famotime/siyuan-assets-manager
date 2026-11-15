@@ -295,6 +295,8 @@
   "dedup.mergeErrorMsg": "Merge failed; see the console log for details",
   "dedup.mergeGroup": "Merge this group",
   "dedup.mergeGroupTip": "Replace references of redundant files with the primary file and delete the duplicates",
+  "dedup.mergeInProgressCloseBlocked": "Batch merge is in progress; wait for it to finish before closing the dialog",
+  "dedup.mergeInProgressScanBlocked": "Batch merge is in progress; wait for it to finish before scanning",
   "dedup.mergePartialMsg": {
     "one": "Partially merged: {n} redundant file normalized, {failed} not completed (see console log). Completed changes are logged for rollback in deletion history.",
     "other": "Partially merged: {n} redundant files normalized, {failed} not completed (see console log). Completed changes are logged for rollback in deletion history."
