@@ -1,23 +1,23 @@
-import { openTab } from 'siyuan'
-import { t } from '@/i18n'
 import type {
   AssetInfo,
   BlockRef,
 } from './asset-model'
+import { openTab } from 'siyuan'
+import { t } from '@/i18n'
 import {
   readDirGuarded,
   removeFile,
   sql,
 } from '../api'
 import { extractAssetNamesFromMarkdown } from './asset-markdown'
+import {
+  isIgnoredSystemAsset,
+} from './asset-model'
 import { isTrashSupported } from './file-system'
 import {
   log,
   warn,
 } from './logger'
-import {
-  isIgnoredSystemAsset,
-} from './asset-model'
 import {
   blobToText,
   defaultStorage,
@@ -70,7 +70,7 @@ export function resolveCanvasAssetTimestamp(fileName: string, stUpdated: number)
   const baseName = getBaseFileName(fileName)
   const nameMatch = baseName.match(/^(\d{13})(?:\.|$)/)
   if (nameMatch) {
-    const nameTs = parseInt(nameMatch[1], 10)
+    const nameTs = Number.parseInt(nameMatch[1], 10)
     // 2000-01-01 (946684800000) ~ 2100-01-01 (4102444800000)
     if (nameTs > 946684800000 && nameTs < 4102444800000) {
       return nameTs
@@ -78,7 +78,7 @@ export function resolveCanvasAssetTimestamp(fileName: string, stUpdated: number)
   }
 
   if (stUpdated > 0) {
-    let ms = stUpdated < 1e11 ? stUpdated * 1000 : stUpdated
+    const ms = stUpdated < 1e11 ? stUpdated * 1000 : stUpdated
     // 若 ms < 946684800000（2000年以前，即 1970 年代），但再乘以 1000 后落在 2000~2100 年
     // 说明原秒级时间戳被思源内核 millisecond2Time 再次除以了 1000 写入了磁盘 mtime
     if (ms < 946684800000 && (ms * 1000) > 946684800000 && (ms * 1000) < 4102444800000) {
@@ -134,7 +134,10 @@ export function extractReferencesFromCanvasData(
           id: `canvas:${normCanvasPath}:${nodeId}`,
           root_id: normCanvasPath,
           box: '',
-          content: t('canvas.globalNodeRefContent', { canvasName, nodeType }),
+          content: t('canvas.globalNodeRefContent', {
+            canvasName,
+            nodeType,
+          }),
           markdown: `![${assetName}](assets/${assetName})`,
           path: normCanvasPath,
           hpath: canvasName,
@@ -404,22 +407,44 @@ export async function scanCanvasAssetsInventory(): Promise<ICanvasInventoryResul
       const dirBaseName = getBaseFileName(assetDir)
       const validEntries = entries.filter((e) => e && !e.isDir && !isIgnoredSystemAsset(e.name))
 
+      // 适配器不支持对 /data/assets 之外路径 stat（HTTP 模式 HEAD 必然 404）时直接跳过，
+      // 逐文件改用 entry 兜底值，避免对每个画布资产白发一次注定失败的请求
+      const canStat = defaultStorage.canStatArbitraryDataPaths()
+
       // 并发通过 defaultStorage.stat 获取每个物理文件的精确 size 与 updated
-      const stats = await Promise.all(
-        validEntries.map(async (entry) => {
-          const fileFullPath = `${assetDir}/${entry.name}`.replace(/\/+/g, '/')
-          try {
-            const st = await defaultStorage.stat(fileFullPath)
-            return { entry, fileFullPath, st }
-          } catch {
-            return { entry, fileFullPath, st: null }
-          }
-        }),
-      )
+      const stats = canStat
+        ? await Promise.all(
+            validEntries.map(async (entry) => {
+              const fileFullPath = `${assetDir}/${entry.name}`.replace(/\/+/g, '/')
+              try {
+                const st = await defaultStorage.stat(fileFullPath)
+                return {
+                  entry,
+                  fileFullPath,
+                  st,
+                }
+              } catch {
+                return {
+                  entry,
+                  fileFullPath,
+                  st: null,
+                }
+              }
+            }),
+          )
+        : validEntries.map((entry) => ({
+            entry,
+            fileFullPath: `${assetDir}/${entry.name}`.replace(/\/+/g, '/'),
+            st: null,
+          }))
 
       let dirHasAnyRef = false
 
-      for (const { entry, fileFullPath, st } of stats) {
+      for (const {
+        entry,
+        fileFullPath,
+        st,
+      } of stats) {
         const relativeKey = `${dirBaseName}/${entry.name}`
         const baseNameKey = entry.name
         const noDataKey = fileFullPath.replace(/^\/?data\//, '')

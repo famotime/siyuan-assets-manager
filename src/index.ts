@@ -1,23 +1,40 @@
+import type { PluginSettingsData } from '@/utils/plugin-settings'
 import {
-  Plugin,
   getFrontend,
   IMenuBaseDetail,
-} from "siyuan";
-import "@/index.scss";
-import PluginInfoString from '@/../plugin.json'
-import { destroy, init, usePlugin } from '@/main'
-import { getAssetNameFromElement, getBlockIdFromElement } from '@/utils/plugin-entry'
-import { log } from '@/utils/logger'
+  Plugin,
+} from "siyuan"
 import { createApp } from 'vue'
+import PluginInfoString from '@/../plugin.json'
 import AssetsManager from '@/components/AssetsManager.vue'
-import { DEFAULT_HASH_CONCURRENCY, DEFAULT_DECODE_CONCURRENCY } from '@/utils/deduplicate'
-import { ALL_IMAGE_EDITOR_TOOLS, DEFAULT_IMAGE_EDITOR_TOOLS } from '@/utils/editor-tools'
-import { openPluginSettingsDialog, type PluginSettingsData } from '@/utils/plugin-settings'
-import { DEFAULT_HISTORY_LIMIT } from '@/utils/deletion-logger'
 import { t } from '@/i18n'
+import {
+  destroy,
+  init,
+  usePlugin,
+} from '@/main'
+import {
+  DEFAULT_DECODE_CONCURRENCY,
+  DEFAULT_HASH_CONCURRENCY,
+} from '@/utils/deduplicate'
+import { DEFAULT_HISTORY_LIMIT } from '@/utils/deletion-logger'
+import {
+  ALL_IMAGE_EDITOR_TOOLS,
+  DEFAULT_IMAGE_EDITOR_TOOLS,
+} from '@/utils/editor-tools'
+import { log } from '@/utils/logger'
+import {
+  getAssetNameFromElement,
+  getBlockIdFromElement,
+} from '@/utils/plugin-entry'
+import { openPluginSettingsDialog } from '@/utils/plugin-settings'
+import "@/index.scss"
 
-export const ASSETS_MANAGER_TAB_TYPE = "assets_manager_tab";
-export { ALL_IMAGE_EDITOR_TOOLS, DEFAULT_IMAGE_EDITOR_TOOLS };
+export const ASSETS_MANAGER_TAB_TYPE = "assets_manager_tab"
+export {
+  ALL_IMAGE_EDITOR_TOOLS,
+  DEFAULT_IMAGE_EDITOR_TOOLS,
+}
 
 let PluginInfo = {
   version: '',
@@ -31,7 +48,7 @@ const {
   version,
 } = PluginInfo
 
-export const tabAppMap = new WeakMap<object, ReturnType<typeof createApp>>();
+export const tabAppMap = new WeakMap<object, ReturnType<typeof createApp>>()
 
 export default class AssetsManagerPlugin extends Plugin {
   // Run as mobile
@@ -57,68 +74,69 @@ export default class AssetsManagerPlugin extends Plugin {
   }
 
   async onload() {
-    usePlugin(this);
+    usePlugin(this)
 
     this.addTab({
       type: ASSETS_MANAGER_TAB_TYPE,
       init(this: any) {
-        const custom = this;
+        // eslint-disable-next-line ts/no-this-alias -- addTab 的 init 以标签页实例为 this，箭头函数会丢失该绑定
+        const custom = this
         // 防御性移除遗留属性，确保 custom.data 永远保持纯净可 JSON 序列化
         if (custom?.data && 'tabApp' in custom.data) {
-          delete custom.data.tabApp;
+          delete custom.data.tabApp
         }
 
         if (custom?.element) {
-          custom.element.style.height = "100%";
-          custom.element.style.width = "100%";
-          custom.element.style.overflow = "hidden";
-          custom.element.style.display = "flex";
-          custom.element.style.flexDirection = "column";
+          custom.element.style.height = "100%"
+          custom.element.style.width = "100%"
+          custom.element.style.overflow = "hidden"
+          custom.element.style.display = "flex"
+          custom.element.style.flexDirection = "column"
 
-          const tabDiv = document.createElement("div");
-          tabDiv.className = "am-tab-container";
-          tabDiv.style.height = "100%";
-          tabDiv.style.width = "100%";
-          tabDiv.style.overflow = "hidden";
-          tabDiv.style.display = "flex";
-          tabDiv.style.flexDirection = "column";
-          custom.element.appendChild(tabDiv);
+          const tabDiv = document.createElement("div")
+          tabDiv.className = "am-tab-container"
+          tabDiv.style.height = "100%"
+          tabDiv.style.width = "100%"
+          tabDiv.style.overflow = "hidden"
+          tabDiv.style.display = "flex"
+          tabDiv.style.flexDirection = "column"
+          custom.element.appendChild(tabDiv)
 
           const tabApp = createApp(AssetsManager, {
             isTabMode: true,
-          });
-          tabApp.mount(tabDiv);
+          })
+          tabApp.mount(tabDiv)
 
           // 绝不能将 tabApp 存入 custom.data，因为思源会将 tab.data 进行 JSON.stringify 序列化保存工作区布局。
           // 存入 Vue 根实例会导致循环引用异常并使页签无法关闭。
           if (custom && typeof custom === 'object') {
-            tabAppMap.set(custom, tabApp);
+            tabAppMap.set(custom, tabApp)
           }
-          (tabDiv as any).__am_tab_app__ = tabApp;
+          (tabDiv as any).__am_tab_app__ = tabApp
         }
       },
       beforeDestroy(this: any) {
         if (this?.data && 'tabApp' in this.data) {
-          delete this.data.tabApp;
+          delete this.data.tabApp
         }
       },
       destroy(this: any) {
         if (this?.data && 'tabApp' in this.data) {
-          delete this.data.tabApp;
+          delete this.data.tabApp
         }
-        let tabApp = (this && typeof this === 'object') ? tabAppMap.get(this) : null;
+        let tabApp = (this && typeof this === 'object') ? tabAppMap.get(this) : null
         if (!tabApp && this?.element) {
-          const tabDiv = this.element.querySelector?.('.am-tab-container') || this.element.firstElementChild;
-          tabApp = (tabDiv as any)?.__am_tab_app__;
+          const tabDiv = this.element.querySelector?.('.am-tab-container') || this.element.firstElementChild
+          tabApp = (tabDiv as any)?.__am_tab_app__
         }
         if (tabApp) {
-          tabApp.unmount();
+          tabApp.unmount()
           if (this && typeof this === 'object') {
-            tabAppMap.delete(this);
+            tabAppMap.delete(this)
           }
         }
       },
-    });
+    })
 
     this.addIcons(`
 <symbol id="iconAssetsManager" viewBox="0 0 24 24">
@@ -128,9 +146,9 @@ export default class AssetsManagerPlugin extends Plugin {
     <path stroke-linecap="round" d="m20 20l-2.884-2.149c-.93-.692-2.316-.761-3.34-.166l-.266.155c-.712.414-1.68.345-2.294-.164l-3.839-3.177c-.766-.634-1.995-.668-2.81-.078l-1.324.96"/>
   </g>
 </symbol>
-`);
+`)
 
-    const frontEnd = getFrontend();
+    const frontEnd = getFrontend()
     this.platform = frontEnd as SyFrontendTypes
     this.isMobile = frontEnd === "mobile" || frontEnd === "browser-mobile"
     this.isBrowser = frontEnd.includes('browser')
@@ -150,44 +168,44 @@ export default class AssetsManagerPlugin extends Plugin {
     log('Plugin loaded, the plugin is ', this)
 
     // 加载设置项
-    const loaded = await this.loadData("config.json");
+    const loaded = await this.loadData("config.json")
     if (loaded) {
-      this.settings = Object.assign({}, this.settings, loaded);
+      this.settings = Object.assign({}, this.settings, loaded)
       if (!Array.isArray(this.settings.imageEditorTools)) {
-        this.settings.imageEditorTools = [...DEFAULT_IMAGE_EDITOR_TOOLS];
+        this.settings.imageEditorTools = [...DEFAULT_IMAGE_EDITOR_TOOLS]
       }
       // 老用户 config.json 中无这两个字段，读出来是 undefined。
       // 必须在此补默认：undefined 传进并发池会让池大小失效。
       if (typeof this.settings.dedupHashConcurrency !== 'number') {
-        this.settings.dedupHashConcurrency = DEFAULT_HASH_CONCURRENCY;
+        this.settings.dedupHashConcurrency = DEFAULT_HASH_CONCURRENCY
       }
       if (typeof this.settings.dedupDecodeConcurrency !== 'number') {
-        this.settings.dedupDecodeConcurrency = DEFAULT_DECODE_CONCURRENCY;
+        this.settings.dedupDecodeConcurrency = DEFAULT_DECODE_CONCURRENCY
       }
     }
 
     init(this)
 
     this.eventBus.on("open-menu-image", (event: CustomEvent<IMenuBaseDetail>) => {
-      const detail = event.detail;
-      if (!detail) return;
+      const detail = event.detail
+      if (!detail) return
 
-      const assetName = getAssetNameFromElement(detail.element);
+      const assetName = getAssetNameFromElement(detail.element)
       if (!assetName) {
-        log("[open-menu-image] 忽略无有效资源的图片元素", detail.element);
-        return;
+        log("[open-menu-image] 忽略无有效资源的图片元素", detail.element)
+        return
       }
 
-      let blockId = getBlockIdFromElement(detail.element);
+      let blockId = getBlockIdFromElement(detail.element)
       if (!blockId && (detail as any).data?.id) {
-        blockId = (detail as any).data.id;
+        blockId = (detail as any).data.id
       }
       if (!blockId && (detail as any).nodeElement) {
-        blockId = getBlockIdFromElement((detail as any).nodeElement);
+        blockId = getBlockIdFromElement((detail as any).nodeElement)
       }
 
-      const menu = detail.menu || (window as any).siyuan?.menus?.menu;
-      if (!menu) return;
+      const menu = detail.menu || (window as any).siyuan?.menus?.menu
+      if (!menu) return
 
       menu.addItem({
         label: t('common.appTitle'),
@@ -198,25 +216,25 @@ export default class AssetsManagerPlugin extends Plugin {
             label: t('menu.editAnnotate'),
             click: () => {
               if ((window as any)._siyuan_assets_manager_open_editor) {
-                (window as any)._siyuan_assets_manager_open_editor(assetName, blockId || undefined);
+                (window as any)._siyuan_assets_manager_open_editor(assetName, blockId || undefined)
               }
-            }
+            },
           },
           {
             label: t('common.rename'),
             click: () => {
               if ((window as any)._siyuan_assets_manager_open_rename) {
-                (window as any)._siyuan_assets_manager_open_rename(assetName);
+                (window as any)._siyuan_assets_manager_open_rename(assetName)
               }
-            }
-          }
-        ]
-      });
-    });
+            },
+          },
+        ],
+      })
+    })
   }
 
   onDataChanged() {
-    log('[AssetsManager] Data changed event received');
+    log('[AssetsManager] Data changed event received')
   }
 
   onunload() {
@@ -224,6 +242,6 @@ export default class AssetsManagerPlugin extends Plugin {
   }
 
   openSetting() {
-    openPluginSettingsDialog(this);
+    openPluginSettingsDialog(this)
   }
 }

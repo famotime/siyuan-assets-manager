@@ -1,13 +1,39 @@
-import type { AssetInfo, BlockRef } from './asset-model'
+import type {
+  AssetInfo,
+  BlockRef,
+  PreExtractedBlockEntry,
+} from './asset-model'
+import type {
+  CatalogFilesResult,
+  CatalogInventory,
+  CatalogReferenceData,
+  CatalogSupportDataWithAnnotations,
+  ScanPhaseReporter,
+} from './catalog-resolve'
 import { t } from '@/i18n'
 import {
   readDirGuarded,
   sql,
   sqlGuarded,
 } from '../api'
-import { extractAssetNamesFromMarkdown, markdownExcerpt } from './asset-markdown'
+import { isImageAsset } from './asset-list'
+import {
+  extractAssetNamesFromMarkdown,
+  markdownExcerpt,
+} from './asset-markdown'
+import {
+  getNotebookMap,
+  isIgnoredSystemAsset,
+  SYSTEM_PROTECTED_ASSETS,
+  toPreExtractedEntry,
+} from './asset-model'
 import { resolveAttributeViewReferences } from './attribute-view'
-import { resolveCanvasAssetTimestamp, scanCanvasAssetsInventory } from './canvas-asset'
+import {
+  resolveCanvasAssetTimestamp,
+  scanCanvasAssetsInventory,
+} from './canvas-asset'
+import { resolveCatalogInventory } from './catalog-resolve'
+import { mapWithConcurrency } from './concurrency'
 import {
   listAllAssetMetadataFiles,
   listOriginalImages,
@@ -17,28 +43,14 @@ import {
   log,
   warn,
 } from './logger'
-import { queryAllReEditableBlocks, BLOCK_EXISTENCE_CHUNK } from './siyuan-block'
 import {
-  getNotebookMap,
-  isIgnoredSystemAsset,
-  SYSTEM_PROTECTED_ASSETS,
-  toPreExtractedEntry,
-  type PreExtractedBlockEntry,
-} from './asset-model'
+  BLOCK_EXISTENCE_CHUNK,
+  queryAllReEditableBlocks,
+} from './siyuan-block'
 import {
   blobToText,
   defaultStorage,
 } from './storage'
-import { mapWithConcurrency } from './concurrency'
-import { isImageAsset } from './asset-list'
-import type {
-  CatalogFilesResult,
-  CatalogInventory,
-  CatalogReferenceData,
-  CatalogSupportDataWithAnnotations,
-  ScanPhaseReporter,
-} from './catalog-resolve'
-import { resolveCatalogInventory } from './catalog-resolve'
 
 /**
  * 纯装配层（类型与模型融合流水线）现居 catalog-resolve.ts，
@@ -62,7 +74,10 @@ export type {
   ScanPhaseReporter,
 } from './catalog-resolve'
 
-export { isIgnoredSystemAsset, SYSTEM_PROTECTED_ASSETS }
+export {
+  isIgnoredSystemAsset,
+  SYSTEM_PROTECTED_ASSETS,
+}
 
 /** 思源 AI Agent 会话历史存储目录 */
 export const AGENT_SESSIONS_STORAGE_DIR = '/data/storage/ai/agent/sessions'
@@ -205,7 +220,10 @@ export async function fetchCatalogInventory(): Promise<CatalogInventory> {
  * 桌面端优先本地 readdir（绕过内核 readDir 按路径互斥锁），否则回退带超时守卫的内核接口。
  */
 export async function fetchCatalogFiles(onPhase?: ScanPhaseReporter): Promise<CatalogFilesResult> {
-  onPhase?.({ stage: 'files', label: t('catalog.phaseFiles') })
+  onPhase?.({
+    stage: 'files',
+    label: t('catalog.phaseFiles'),
+  })
 
   const adapter = defaultStorage.adapter as any
   if (typeof adapter.listDirEntries === 'function') {
@@ -228,13 +246,21 @@ export async function fetchCatalogFiles(onPhase?: ScanPhaseReporter): Promise<Ca
     // 不再对同一目录发起第二次内核枚举
     const fallbackFiles = await readDirGuarded('/data/assets').catch(() => null)
     if (!fallbackFiles || !Array.isArray(fallbackFiles)) {
-      return { files: [], source: 'kernel', dirAvailable: false }
+      return {
+        files: [],
+        source: 'kernel',
+        dirAvailable: false,
+      }
     }
     files = fallbackFiles
   }
 
   const filtered = files.filter((f: any) => !isIgnoredSystemAsset(f.name) && !f.isDir)
-  return { files: filtered, source: 'kernel', dirAvailable: true }
+  return {
+    files: filtered,
+    source: 'kernel',
+    dirAvailable: true,
+  }
 }
 
 /**
@@ -388,7 +414,10 @@ export async function fetchAllReferencingBlockEntries(): Promise<{ entries: PreE
     warn('[asset-catalog] 引用主 SQL 查询失败，本轮引用数据标记为降级:', err)
     degraded = true
   }
-  return { entries: blockRowsToEntries(rows), degraded }
+  return {
+    entries: blockRowsToEntries(rows),
+    degraded,
+  }
 }
 
 /**
@@ -396,7 +425,10 @@ export async function fetchAllReferencingBlockEntries(): Promise<{ entries: PreE
  * 与阶段一并行启动时可让内核 SQL 在首屏渲染期间后台执行。
  */
 export async function fetchCatalogReferenceData(onPhase?: ScanPhaseReporter): Promise<CatalogReferenceData> {
-  onPhase?.({ stage: 'refs', label: t('catalog.phaseRefs') })
+  onPhase?.({
+    stage: 'refs',
+    label: t('catalog.phaseRefs'),
+  })
 
   const [support, blockResult] = await Promise.all([
     fetchCatalogSupportData(),
@@ -455,7 +487,7 @@ export async function fetchCatalogBlockDelta(
   // 与 fetchAllReferencingBlockEntries 的 degraded 口径不同：增量校验失败必须整体中止，
   // 静默当作空结果会照常推进水位线，导致这批变更永久错过
   if (!Array.isArray(updatedRows) || !Array.isArray(ialRows)) {
-    throw new Error('[asset-catalog] 增量校验主 SQL 查询失败，保留上次快照与水位线')
+    throw new TypeError(t('errors.deltaMainSqlFailed'))
   }
   for (const row of updatedRows) {
     if (row && row.id) changedById.set(String(row.id), row)
@@ -505,13 +537,16 @@ export async function fetchCatalogBlockDelta(
     },
   })
   if (chunkFailed) {
-    throw new Error('[asset-catalog] 增量校验存在性核查失败，保留上次快照与水位线')
+    throw new Error(t('errors.deltaExistenceCheckFailed'))
   }
   for (const id of idsToCheck) {
     if (!found.has(id)) removedIdSet.add(id)
   }
 
-  return { upserted, removedIds: Array.from(removedIdSet) }
+  return {
+    upserted,
+    removedIds: Array.from(removedIdSet),
+  }
 }
 
 /**
@@ -547,7 +582,10 @@ export function getCachedCatalogInventory(): CatalogInventory | null {
 }
 
 export function setCachedCatalogInventory(inventory: CatalogInventory): void {
-  catalogCache = { at: Date.now(), inventory }
+  catalogCache = {
+    at: Date.now(),
+    inventory,
+  }
 }
 
 /** 任何资源写入（删除/重命名/编辑/去重合并）后必须调用，避免读到脏缓存 */
@@ -585,7 +623,10 @@ export async function fillMissingAssetStats(
 ): Promise<StatFillResult> {
   const targets = assets.filter((a) => !a.isOriginal && !a.isMissing && (a.size === 0 || !a.updated))
   if (targets.length === 0) {
-    return { updated: 0, skipped: false }
+    return {
+      updated: 0,
+      skipped: false,
+    }
   }
 
   // 体积大头优先：视频/音频/文档/压缩包等非图片资源数量极少（通常几百个）但
@@ -613,7 +654,10 @@ export async function fillMissingAssetStats(
     const probe = await defaultStorage.statAsset(targets[0].name).catch(() => null)
     if (!probe) {
       warn(`[asset-catalog] 当前环境 stat 不可用（HEAD 未支持），跳过 ${targets.length} 个资源的 size 补全`)
-      return { updated: 0, skipped: true }
+      return {
+        updated: 0,
+        skipped: true,
+      }
     }
   }
 
@@ -663,5 +707,8 @@ export async function fillMissingAssetStats(
   // 收尾必发一次，保证最终状态（含最后一个不满节流间隔的批次）一定上屏。
   // onProgress 不必再显式补发：池内最后一条 done===total 已透传。
   if (updated > 0) hooks.onBatch?.(updated)
-  return { updated, skipped: false }
+  return {
+    updated,
+    skipped: false,
+  }
 }

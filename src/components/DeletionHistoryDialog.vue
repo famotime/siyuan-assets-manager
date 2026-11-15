@@ -1,16 +1,33 @@
 <template>
-  <div v-if="visible" class="am-modal-mask" @click.self="handleClose">
+  <div
+    v-if="visible"
+    class="am-modal-mask"
+    @click.self="handleClose"
+  >
     <div class="am-modal-dialog deletion-history-dialog">
       <!-- 弹窗顶栏 -->
       <div class="dialog-header">
         <div class="dialog-title">
-          <History :size="18" class="title-icon" />
+          <History
+            :size="18"
+            class="title-icon"
+          />
           <span>{{ t('history.title') }}</span>
-          <span class="batch-count-badge">{{ t('history.recordCount', { count: filteredHistory.length, n: filteredHistory.length }) }}</span>
+          <span class="batch-count-badge">{{ t('history.recordCount', {
+            count: filteredHistory.length,
+            n: filteredHistory.length,
+          }) }}</span>
         </div>
         <div class="header-actions">
-          <button class="am-icon-btn b3-tooltips b3-tooltips__sw" @click="handleClose" :aria-label="t('history.closeWindowAria')">
-            <X :size="16" style="fill: none !important;" />
+          <button
+            class="am-icon-btn b3-tooltips b3-tooltips__sw"
+            :aria-label="t('history.closeWindowAria')"
+            @click="handleClose"
+          >
+            <X
+              :size="16"
+              style="fill: none !important;"
+            />
           </button>
         </div>
       </div>
@@ -52,12 +69,15 @@
 
         <div class="toolbar-right">
           <!-- 历史容量上限配置 (0~100) -->
-          <div class="limit-config" :title="t('history.limitTitle')">
+          <div
+            class="limit-config"
+            :title="t('history.limitTitle')"
+          >
             <span class="limit-label">{{ t('history.limitLabel') }}</span>
             <input
+              v-model.number="historyLimit"
               type="number"
               class="limit-input b3-text-field"
-              v-model.number="historyLimit"
               min="0"
               max="100"
               @change="handleLimitChange"
@@ -67,27 +87,36 @@
 
           <button
             class="am-action-btn am-action-btn--recycle am-action-btn--with-text b3-tooltips b3-tooltips__sw"
-            @click="handleOpenRecycleBin"
             :aria-label="t('history.recycleBinAria')"
+            @click="handleOpenRecycleBin"
           >
-            <ExternalLink :size="14" style="fill: none !important;" />
+            <ExternalLink
+              :size="14"
+              style="fill: none !important;"
+            />
             <span>{{ t('history.recycleBinBtn') }}</span>
           </button>
 
           <button
             v-if="historyList.length > 0"
             class="am-action-btn am-action-btn--clear am-action-btn--with-text b3-tooltips b3-tooltips__sw"
-            @click="handleClearAll"
             :aria-label="t('history.clearAllAria')"
+            @click="handleClearAll"
           >
-            <Trash2 :size="14" style="fill: none !important;" />
+            <Trash2
+              :size="14"
+              style="fill: none !important;"
+            />
             <span>{{ t('history.clearAllBtn') }}</span>
           </button>
         </div>
       </div>
 
       <!-- 批次列表主体 -->
-      <div class="dialog-body" v-if="filteredHistory.length > 0">
+      <div
+        v-if="filteredHistory.length > 0"
+        class="dialog-body"
+      >
         <DeletionHistoryCard
           v-for="batch in filteredHistory"
           :key="batch.id"
@@ -104,8 +133,14 @@
       </div>
 
       <!-- 空状态 -->
-      <div v-else class="dialog-empty">
-        <History :size="48" class="empty-icon" />
+      <div
+        v-else
+        class="dialog-empty"
+      >
+        <History
+          :size="48"
+          class="empty-icon"
+        />
         <div class="empty-text">
           <span v-if="historyLimit === 0">{{ t('history.emptyDisabled') }}</span>
           <span v-else-if="historyList.length === 0">{{ t('history.emptyNoRecords') }}</span>
@@ -117,17 +152,27 @@
       </div>
 
       <!-- 回退确认前置弹窗 -->
-      <div v-if="rollbackConfirmBatch" class="am-modal-mask am-inner-modal" @click.self="rollbackConfirmBatch = null">
+      <div
+        v-if="rollbackConfirmBatch"
+        class="am-modal-mask am-inner-modal"
+        @click.self="rollbackConfirmBatch = null"
+      >
         <div class="am-modal-dialog rollback-confirm-dialog">
           <div class="confirm-header">
-            <RotateCcw :size="18" class="confirm-icon" />
+            <RotateCcw
+              :size="18"
+              class="confirm-icon"
+            />
             <span v-if="rollbackConfirmBatch.actionType === 'deduplicate'">{{ t('history.confirmDedupTitle') }}</span>
             <span v-else>{{ t('history.confirmDeletedTitle') }}</span>
           </div>
 
           <div class="confirm-body">
             <div class="confirm-notice">
-              <AlertCircle :size="16" class="notice-icon" />
+              <AlertCircle
+                :size="16"
+                class="notice-icon"
+              />
               <div class="notice-text">
                 <p v-if="rollbackConfirmBatch.actionType === 'deduplicate'">
                   <strong>{{ t('history.noticeImportant') }}</strong>{{ t('history.noticeDedupBody') }}
@@ -145,16 +190,22 @@
                 <div class="checklist-header-actions">
                   <button
                     class="am-action-btn am-action-btn--copy b3-tooltips b3-tooltips__w"
-                    @click="copyChecklist"
                     :aria-label="t('history.copyChecklistAria')"
                     :title="t('history.copyChecklistTitle')"
+                    @click="copyChecklist"
                   >
-                    <Copy :size="14" style="fill: none !important;" />
+                    <Copy
+                      :size="14"
+                      style="fill: none !important;"
+                    />
                   </button>
                 </div>
               </div>
               <ul class="checklist-items">
-                <li v-for="name in rollbackChecklist" :key="name">
+                <li
+                  v-for="name in rollbackChecklist"
+                  :key="name"
+                >
                   <code>{{ name }}</code>
                   <span
                     v-if="isRollbackFileMissing(name)"
@@ -168,14 +219,26 @@
             </div>
 
             <!-- 物理文件预检：文件未就位时回退只会产生坏引用，永久删除环境更是不可恢复 -->
-            <div v-if="isRollbackBlocked" class="presence-warning is-blocked">
-              <AlertCircle :size="14" class="presence-icon" />
+            <div
+              v-if="isRollbackBlocked"
+              class="presence-warning is-blocked"
+            >
+              <AlertCircle
+                :size="14"
+                class="presence-icon"
+              />
               <div>
                 <strong>{{ t('history.blockedTitle') }}</strong>{{ t('history.blockedBefore') }}<strong>{{ missingRollbackFiles.length }}</strong>{{ t('history.blockedAfter', { n: missingRollbackFiles.length }) }}
               </div>
             </div>
-            <div v-else-if="missingRollbackFiles.length > 0" class="presence-warning">
-              <AlertCircle :size="14" class="presence-icon" />
+            <div
+              v-else-if="missingRollbackFiles.length > 0"
+              class="presence-warning"
+            >
+              <AlertCircle
+                :size="14"
+                class="presence-icon"
+              />
               <div>
                 <strong>{{ t('history.missingHintTitle') }}</strong>{{ t('history.missingHintBefore') }}<strong>{{ missingRollbackFiles.length }}</strong>{{ t('history.missingHintMid', { n: missingRollbackFiles.length }) }}<code>data/assets/</code>{{ t('history.missingHintAfter') }}
               </div>
@@ -187,13 +250,17 @@
           </div>
 
           <div class="confirm-footer">
-            <button class="am-btn am-btn--secondary" @click="rollbackConfirmBatch = null" :disabled="isRollingBack">
+            <button
+              class="am-btn am-btn--secondary"
+              :disabled="isRollingBack"
+              @click="rollbackConfirmBatch = null"
+            >
               {{ t('common.cancel') }}
             </button>
             <button
               class="am-btn am-btn--primary"
-              @click="executeRollback"
               :disabled="isRollingBack || isRollbackBlocked"
+              @click="executeRollback"
             >
               <span v-if="isRollingBack">{{ t('history.rollingBackBtn') }}</span>
               <span v-else-if="isRollbackBlocked">{{ t('history.rollbackBlockedBtn') }}</span>
@@ -210,10 +277,16 @@
         :style="hoverPreviewStyle"
       >
         <div class="hover-preview-img-box">
-          <img :src="hoverPreviewItem.thumbnail" :alt="t('history.previewAlt')" />
+          <img
+            :src="hoverPreviewItem.thumbnail"
+            :alt="t('history.previewAlt')"
+          />
         </div>
         <div class="hover-preview-meta">
-          <div class="hover-preview-title" :title="hoverPreviewItem.fileName">
+          <div
+            class="hover-preview-title"
+            :title="hoverPreviewItem.fileName"
+          >
             {{ hoverPreviewItem.fileName }}
           </div>
           <div class="hover-preview-sub">
@@ -227,191 +300,212 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted, watch } from 'vue';
+import type {
+  IDeletedItemRecord,
+  IDeletionBatch,
+} from '../utils/deletion-logger'
 import {
-  History,
-  X,
-  Trash2,
-  RotateCcw,
-  Copy,
   AlertCircle,
+  Copy,
   ExternalLink,
-} from 'lucide-vue-next';
-import DeletionHistoryCard from './DeletionHistoryCard.vue';
+  History,
+  RotateCcw,
+  Trash2,
+  X,
+} from 'lucide-vue-next'
 import {
+  openTab,
+  showMessage,
+} from 'siyuan'
+import {
+  computed,
+  onMounted,
+  onUnmounted,
+  ref,
+  watch,
+} from 'vue'
+import { t } from '@/i18n'
+import { sql } from '../api'
+import {
+  formatAssetSize,
+  formatAssetTime,
+} from '../utils/asset-list'
+import { showConfirm } from '../utils/confirm'
+import {
+  clearDeletionHistory,
+  collectAffectedDocIds,
   getDeletionHistory,
   getDeletionHistoryLimit,
+
+
   setDeletionHistoryLimit,
-  clearDeletionHistory,
-  type IDeletionBatch,
-  type IDeletedItemRecord,
-  type DeletionActionType,
-  collectAffectedDocIds,
-} from '../utils/deletion-logger';
+} from '../utils/deletion-logger'
+import { buildOpenTabOptions } from '../utils/doc-jump'
+import { openOSRecycleBin } from '../utils/file-system'
+import { warn } from '../utils/logger'
+import { usePlugin } from '../utils/plugin-context'
 import {
-  rollbackBatch,
-  getRollbackChecklist,
   checkRollbackFilePresence,
-} from '../utils/rollback-engine';
-import { formatAssetSize, formatAssetTime } from '../utils/asset-list';
-import { showConfirm } from '../utils/confirm';
-import { t } from '@/i18n';
-import { showMessage, openTab } from 'siyuan';
-import { openOSRecycleBin } from '../utils/file-system';
-import { usePlugin } from '../utils/plugin-context';
-import { sql } from '../api';
-import { buildOpenTabOptions } from '../utils/doc-jump';
-import { warn } from '../utils/logger';
+  getRollbackChecklist,
+  rollbackBatch,
+} from '../utils/rollback-engine'
+import DeletionHistoryCard from './DeletionHistoryCard.vue'
 
 const props = defineProps<{
-  visible: boolean;
-}>();
+  visible: boolean
+}>()
 
 const emit = defineEmits<{
-  (e: 'update:visible', val: boolean): void;
-  (e: 'refresh'): void;
-}>();
+  (e: 'update:visible', val: boolean): void
+  (e: 'refresh'): void
+}>()
 
-const historyList = ref<IDeletionBatch[]>([]);
-const historyLimit = ref<number>(10);
-const activeFilter = ref<'all' | 'deduplicate' | 'cleanup' | 'manual'>('all');
-const expandedBatchIds = ref<Set<string>>(new Set());
+const historyList = ref<IDeletionBatch[]>([])
+const historyLimit = ref<number>(10)
+const activeFilter = ref<'all' | 'deduplicate' | 'cleanup' | 'manual'>('all')
+const expandedBatchIds = ref<Set<string>>(new Set())
 
 // 鼠标悬浮预览相关响应式状态
-const hoverPreviewItem = ref<IDeletedItemRecord | null>(null);
-const hoverPreviewStyle = ref<{ left: string; top: string }>({ left: '0px', top: '0px' });
-let hoverPreviewTimeout: number | null = null;
+const hoverPreviewItem = ref<IDeletedItemRecord | null>(null)
+const hoverPreviewStyle = ref<{ left: string, top: string }>({
+  left: '0px',
+  top: '0px',
+})
+let hoverPreviewTimeout: number | null = null
 
-const rollbackConfirmBatch = ref<IDeletionBatch | null>(null);
-const isRollingBack = ref<boolean>(false);
+const rollbackConfirmBatch = ref<IDeletionBatch | null>(null)
+const isRollingBack = ref<boolean>(false)
 
 function handleKeydown(e: KeyboardEvent) {
   if (e.key === 'Escape' && props.visible) {
-    e.preventDefault();
-    e.stopPropagation();
+    e.preventDefault()
+    e.stopPropagation()
     if (rollbackConfirmBatch.value) {
-      rollbackConfirmBatch.value = null;
+      rollbackConfirmBatch.value = null
     } else {
-      handleClose();
+      handleClose()
     }
   }
 }
 
 onMounted(async () => {
   if (typeof window !== 'undefined') {
-    window.addEventListener('keydown', handleKeydown, true);
+    window.addEventListener('keydown', handleKeydown, true)
   }
-  await loadData();
-});
+  await loadData()
+})
 
 onUnmounted(() => {
   if (typeof window !== 'undefined') {
-    window.removeEventListener('keydown', handleKeydown, true);
+    window.removeEventListener('keydown', handleKeydown, true)
   }
-});
+})
 
 watch(
   () => props.visible,
   async (val) => {
     if (val) {
-      await loadData();
+      await loadData()
     }
-  }
-);
+  },
+)
 
-const docInfoMap = ref<Map<string, { title: string; hpath: string }>>(new Map());
+const docInfoMap = ref<Map<string, { title: string, hpath: string }>>(new Map())
 
 async function loadData() {
-  historyLimit.value = await getDeletionHistoryLimit();
-  historyList.value = await getDeletionHistory();
-  await loadDocTitles();
+  historyLimit.value = await getDeletionHistoryLimit()
+  historyList.value = await getDeletionHistory()
+  await loadDocTitles()
 }
 
 /**
  * 批量拉取所有被删文件关联文档的标题与可读路径
  */
 async function loadDocTitles() {
-  const docIdsToFetch = new Set<string>();
+  const docIdsToFetch = new Set<string>()
   for (const batch of historyList.value) {
     for (const item of batch.items) {
       for (const docId of collectAffectedDocIds(item.affectedBlocks)) {
         if (!docInfoMap.value.has(docId)) {
-          docIdsToFetch.add(docId);
+          docIdsToFetch.add(docId)
         }
       }
     }
   }
 
-  if (docIdsToFetch.size === 0) return;
+  if (docIdsToFetch.size === 0) return
 
-  const idList = Array.from(docIdsToFetch);
-  const batchSize = 80;
+  const idList = Array.from(docIdsToFetch)
+  const batchSize = 80
   for (let i = 0; i < idList.length; i += batchSize) {
-    const chunk = idList.slice(i, i + batchSize);
-    const sqlIds = chunk.map((id) => `'${id.replace(/'/g, "''")}'`).join(',');
+    const chunk = idList.slice(i, i + batchSize)
+    const sqlIds = chunk.map((id) => `'${id.replace(/'/g, "''")}'`).join(',')
     try {
       const rows = await sql(
-        `SELECT id, root_id, hpath, content FROM blocks WHERE id IN (${sqlIds}) OR root_id IN (${sqlIds})`
-      );
+        `SELECT id, root_id, hpath, content FROM blocks WHERE id IN (${sqlIds}) OR root_id IN (${sqlIds})`,
+      )
       if (rows && Array.isArray(rows)) {
         for (const row of rows) {
-          const docId = row.root_id || row.id;
-          let title = (row.content || '').trim();
+          const docId = row.root_id || row.id
+          let title = (row.content || '').trim()
           if (!title && row.hpath) {
-            const segs = row.hpath.split('/').filter(Boolean);
-            title = segs.length > 0 ? segs[segs.length - 1] : row.hpath;
+            const segs = row.hpath.split('/').filter(Boolean)
+            title = segs.length > 0 ? segs[segs.length - 1] : row.hpath
           }
           if (!title) {
-            title = docId;
+            title = docId
           }
           const info = {
             title,
             hpath: row.hpath || '',
-          };
-          docInfoMap.value.set(docId, info);
+          }
+          docInfoMap.value.set(docId, info)
           if (row.id && !docInfoMap.value.has(row.id)) {
-            docInfoMap.value.set(row.id, info);
+            docInfoMap.value.set(row.id, info)
           }
         }
       }
     } catch (e) {
-      warn('[DeletionHistory] 查询文档标题出错:', e);
+      warn('[DeletionHistory] 查询文档标题出错:', e)
     }
   }
 }
 
 function handleClose() {
-  emit('update:visible', false);
+  emit('update:visible', false)
 }
 
-const dedupCount = computed(() => historyList.value.filter((b) => b.actionType === 'deduplicate').length);
-const cleanupCount = computed(() => historyList.value.filter((b) => b.actionType === 'orphan-cleanup' || b.actionType === 'orphan-original-cleanup').length);
-const manualCount = computed(() => historyList.value.filter((b) => b.actionType === 'single-delete' || b.actionType === 'batch-delete').length);
+const dedupCount = computed(() => historyList.value.filter((b) => b.actionType === 'deduplicate').length)
+const cleanupCount = computed(() => historyList.value.filter((b) => b.actionType === 'orphan-cleanup' || b.actionType === 'orphan-original-cleanup').length)
+const manualCount = computed(() => historyList.value.filter((b) => b.actionType === 'single-delete' || b.actionType === 'batch-delete').length)
 
 const filteredHistory = computed(() => {
-  if (activeFilter.value === 'all') return historyList.value;
+  if (activeFilter.value === 'all') return historyList.value
   if (activeFilter.value === 'deduplicate') {
-    return historyList.value.filter((b) => b.actionType === 'deduplicate');
+    return historyList.value.filter((b) => b.actionType === 'deduplicate')
   }
   if (activeFilter.value === 'cleanup') {
-    return historyList.value.filter((b) => b.actionType === 'orphan-cleanup' || b.actionType === 'orphan-original-cleanup');
+    return historyList.value.filter((b) => b.actionType === 'orphan-cleanup' || b.actionType === 'orphan-original-cleanup')
   }
   if (activeFilter.value === 'manual') {
-    return historyList.value.filter((b) => b.actionType === 'single-delete' || b.actionType === 'batch-delete');
+    return historyList.value.filter((b) => b.actionType === 'single-delete' || b.actionType === 'batch-delete')
   }
-  return historyList.value;
-});
+  return historyList.value
+})
 
 const rollbackChecklist = computed(() => {
-  if (!rollbackConfirmBatch.value) return [];
-  return getRollbackChecklist(rollbackConfirmBatch.value);
-});
+  if (!rollbackConfirmBatch.value) return []
+  return getRollbackChecklist(rollbackConfirmBatch.value)
+})
 
 async function handleLimitChange() {
-  const updated = await setDeletionHistoryLimit(historyLimit.value);
-  historyLimit.value = updated;
-  historyList.value = await getDeletionHistory();
-  showMessage(t('history.limitSetMsg', { count: updated, n: updated }));
+  const updated = await setDeletionHistoryLimit(historyLimit.value)
+  historyLimit.value = updated
+  historyList.value = await getDeletionHistory()
+  showMessage(t('history.limitSetMsg', {
+    count: updated,
+    n: updated,
+  }))
 }
 
 async function handleClearAll() {
@@ -420,156 +514,171 @@ async function handleClearAll() {
     message: t('history.clearConfirmMsg'),
     confirmText: t('history.clearConfirmBtn'),
     danger: true,
-  });
-  if (!confirmed) return;
+  })
+  if (!confirmed) return
 
-  await clearDeletionHistory();
-  historyList.value = [];
-  showMessage(t('history.clearDoneMsg'));
+  await clearDeletionHistory()
+  historyList.value = []
+  showMessage(t('history.clearDoneMsg'))
 }
 
 function toggleExpand(batchId: string) {
   if (expandedBatchIds.value.has(batchId)) {
-    expandedBatchIds.value.delete(batchId);
+    expandedBatchIds.value.delete(batchId)
   } else {
-    expandedBatchIds.value.add(batchId);
+    expandedBatchIds.value.add(batchId)
   }
 }
 
 // 复用 asset-list 的格式化实现（与列表组件一致，消除逐行重复）
-const formatTime = formatAssetTime;
-const formatSize = formatAssetSize;
+const formatTime = formatAssetTime
+const formatSize = formatAssetSize
 
 async function handleOpenRecycleBin() {
-  const ok = await openOSRecycleBin();
+  const ok = await openOSRecycleBin()
   if (ok) {
-    showMessage(t('history.recycleOpenedMsg'));
+    showMessage(t('history.recycleOpenedMsg'))
   } else {
-    showMessage(t('history.recycleOpenFailMsg'), 5000, 'info');
+    showMessage(t('history.recycleOpenFailMsg'), 5000, 'info')
   }
 }
 
 function copyChecklist() {
-  const text = rollbackChecklist.value.join('\n');
+  const text = rollbackChecklist.value.join('\n')
   navigator.clipboard.writeText(text).then(() => {
-    showMessage(t('history.checklistCopiedMsg', { count: rollbackChecklist.value.length, n: rollbackChecklist.value.length }));
-  });
+    showMessage(t('history.checklistCopiedMsg', {
+      count: rollbackChecklist.value.length,
+      n: rollbackChecklist.value.length,
+    }))
+  })
 }
 
 function handleShowPreview(event: MouseEvent, item: IDeletedItemRecord) {
-  if (!item.thumbnail) return;
+  if (!item.thumbnail) return
   if (hoverPreviewTimeout) {
-    clearTimeout(hoverPreviewTimeout);
-    hoverPreviewTimeout = null;
+    clearTimeout(hoverPreviewTimeout)
+    hoverPreviewTimeout = null
   }
   hoverPreviewTimeout = window.setTimeout(() => {
-    hoverPreviewItem.value = item;
-    positionHoverPreview(event.clientX, event.clientY);
-  }, 120);
+    hoverPreviewItem.value = item
+    positionHoverPreview(event.clientX, event.clientY)
+  }, 120)
 }
 
 function handleUpdatePreview(event: MouseEvent) {
   if (hoverPreviewItem.value) {
-    positionHoverPreview(event.clientX, event.clientY);
+    positionHoverPreview(event.clientX, event.clientY)
   }
 }
 
 function handleHidePreview() {
   if (hoverPreviewTimeout) {
-    clearTimeout(hoverPreviewTimeout);
-    hoverPreviewTimeout = null;
+    clearTimeout(hoverPreviewTimeout)
+    hoverPreviewTimeout = null
   }
-  hoverPreviewItem.value = null;
+  hoverPreviewItem.value = null
 }
 
 function positionHoverPreview(clientX: number, clientY: number) {
-  const offsetX = 16;
-  const offsetY = 16;
-  let x = clientX + offsetX;
-  let y = clientY + offsetY;
+  const offsetX = 16
+  const offsetY = 16
+  let x = clientX + offsetX
+  let y = clientY + offsetY
 
-  const previewWidth = 240;
-  const previewHeight = 240;
+  const previewWidth = 240
+  const previewHeight = 240
 
   if (x + previewWidth > window.innerWidth) {
-    x = clientX - previewWidth - offsetX;
+    x = clientX - previewWidth - offsetX
   }
   if (y + previewHeight > window.innerHeight) {
-    y = clientY - previewHeight - offsetY;
+    y = clientY - previewHeight - offsetY
   }
 
   hoverPreviewStyle.value = {
     left: `${Math.max(8, x)}px`,
     top: `${Math.max(8, y)}px`,
-  };
+  }
 }
 
-const rollbackFilePresence = ref<Array<{ fileName: string; present: boolean }>>([]);
-const isLoadingPresence = ref(false);
+const rollbackFilePresence = ref<Array<{ fileName: string, present: boolean }>>([])
+const isLoadingPresence = ref(false)
 
 /** 尚未放回 data/assets/ 的文件（回退后会成为坏引用） */
 const missingRollbackFiles = computed(() =>
-  rollbackFilePresence.value.filter((entry) => !entry.present).map((entry) => entry.fileName)
-);
+  rollbackFilePresence.value.filter((entry) => !entry.present).map((entry) => entry.fileName),
+)
 /** 永久删除（无系统回收站）且文件已不可找回时，回退只会破坏文档，直接禁用 */
 const isRollbackBlocked = computed(
-  () => rollbackConfirmBatch.value?.destination === 'permanent' && missingRollbackFiles.value.length > 0
-);
+  () => rollbackConfirmBatch.value?.destination === 'permanent' && missingRollbackFiles.value.length > 0,
+)
 
 function isRollbackFileMissing(fileName: string): boolean {
-  const entry = rollbackFilePresence.value.find((it) => it.fileName === fileName);
-  return Boolean(entry && !entry.present);
+  const entry = rollbackFilePresence.value.find((it) => it.fileName === fileName)
+  return Boolean(entry && !entry.present)
 }
 
 async function openRollbackConfirm(batch: IDeletionBatch) {
-  rollbackConfirmBatch.value = batch;
-  rollbackFilePresence.value = [];
-  isLoadingPresence.value = true;
+  rollbackConfirmBatch.value = batch
+  rollbackFilePresence.value = []
+  isLoadingPresence.value = true
 
   try {
-    rollbackFilePresence.value = await checkRollbackFilePresence(batch);
+    rollbackFilePresence.value = await checkRollbackFilePresence(batch)
   } catch (presenceErr) {
-    warn('[DeletionHistoryDialog] 回退文件预检失败:', presenceErr);
+    warn('[DeletionHistoryDialog] 回退文件预检失败:', presenceErr)
   } finally {
-    isLoadingPresence.value = false;
+    isLoadingPresence.value = false
   }
 }
 
 async function executeRollback() {
-  if (!rollbackConfirmBatch.value) return;
+  if (!rollbackConfirmBatch.value) return
   if (isRollbackBlocked.value) {
-    showMessage(t('history.rollbackBlockedMsg'), 5000, 'error');
-    return;
+    showMessage(t('history.rollbackBlockedMsg'), 5000, 'error')
+    return
   }
-  const batchId = rollbackConfirmBatch.value.id;
-  isRollingBack.value = true;
+  const batchId = rollbackConfirmBatch.value.id
+  isRollingBack.value = true
 
   try {
-    const result = await rollbackBatch(batchId);
-    const extraParts: string[] = [];
+    const result = await rollbackBatch(batchId)
+    const extraParts: string[] = []
     if ((result.report.approximateRestoredCount || 0) > 0) {
-      extraParts.push(t('history.extraApprox', { count: result.report.approximateRestoredCount, n: result.report.approximateRestoredCount }));
+      extraParts.push(t('history.extraApprox', {
+        count: result.report.approximateRestoredCount,
+        n: result.report.approximateRestoredCount,
+      }))
     }
     if ((result.report.restoredViewCellsCount || 0) > 0) {
-      extraParts.push(t('history.extraViewCells', { count: result.report.restoredViewCellsCount, n: result.report.restoredViewCellsCount }));
+      extraParts.push(t('history.extraViewCells', {
+        count: result.report.restoredViewCellsCount,
+        n: result.report.restoredViewCellsCount,
+      }))
     }
     if (result.report.skippedBlocksCount > 0) {
-      extraParts.push(t('history.extraSkipped', { count: result.report.skippedBlocksCount, n: result.report.skippedBlocksCount }));
+      extraParts.push(t('history.extraSkipped', {
+        count: result.report.skippedBlocksCount,
+        n: result.report.skippedBlocksCount,
+      }))
     }
     const extraSuffix =
       extraParts.length > 0
         ? t('history.rollbackDoneExtra', { parts: extraParts.join(t('history.extraSeparator')) })
-        : '';
+        : ''
     showMessage(
-      t('history.rollbackDoneMsg', { count: result.report.restoredBlocksCount, n: result.report.restoredBlocksCount }) + extraSuffix
-    );
-    rollbackConfirmBatch.value = null;
-    await loadData();
-    emit('refresh');
+      t('history.rollbackDoneMsg', {
+        count: result.report.restoredBlocksCount,
+        n: result.report.restoredBlocksCount,
+      }) + extraSuffix,
+    )
+    rollbackConfirmBatch.value = null
+    await loadData()
+    emit('refresh')
   } catch (err: any) {
-    showMessage(t('history.rollbackFailed', { error: err.message || err }), 5000, 'error');
+    showMessage(t('history.rollbackFailed', { error: err.message || err }), 5000, 'error')
   } finally {
-    isRollingBack.value = false;
+    isRollingBack.value = false
   }
 }
 
@@ -577,7 +686,7 @@ async function executeRollback() {
  * 获取条目关联的所有有效文档 ID
  */
 function getItemDocIds(item: IDeletedItemRecord): string[] {
-  return collectAffectedDocIds(item.affectedBlocks);
+  return collectAffectedDocIds(item.affectedBlocks)
 }
 
 /**
@@ -585,46 +694,49 @@ function getItemDocIds(item: IDeletedItemRecord): string[] {
  */
 async function openDocumentByIds(docIds: string[]) {
   if (docIds.length === 0) {
-    showMessage(t('history.noRelatedDocsMsg'), 4000, 'info');
-    return;
+    showMessage(t('history.noRelatedDocsMsg'), 4000, 'info')
+    return
   }
 
-  const plugin = usePlugin();
+  const plugin = usePlugin()
   if (!plugin || !plugin.app) {
-    showMessage(t('history.pluginNotReadyMsg'), 4000, 'error');
-    return;
+    showMessage(t('history.pluginNotReadyMsg'), 4000, 'error')
+    return
   }
 
-  const openedTitles: string[] = [];
+  const openedTitles: string[] = []
   try {
     for (const docId of docIds) {
-      let targetId = docId;
-      let docTitle = docId;
+      let targetId = docId
+      let docTitle = docId
 
       try {
         const rows = await sql(
-          `SELECT id, root_id, hpath, content FROM blocks WHERE id = '${docId}' OR root_id = '${docId}' LIMIT 1`
-        );
+          `SELECT id, root_id, hpath, content FROM blocks WHERE id = '${docId}' OR root_id = '${docId}' LIMIT 1`,
+        )
         if (rows && rows.length > 0) {
-          const row = rows[0];
-          targetId = row.root_id || row.id || docId;
-          docTitle = row.hpath || row.content || targetId;
+          const row = rows[0]
+          targetId = row.root_id || row.id || docId
+          docTitle = row.hpath || row.content || targetId
         }
       } catch {}
 
-      await openTab(buildOpenTabOptions(plugin.app, targetId));
+      await openTab(buildOpenTabOptions(plugin.app, targetId))
 
-      openedTitles.push(docTitle);
+      openedTitles.push(docTitle)
     }
 
     if (openedTitles.length === 1) {
-      showMessage(t('history.docOpenedMsg', { title: openedTitles[0] }));
+      showMessage(t('history.docOpenedMsg', { title: openedTitles[0] }))
     } else {
-      showMessage(t('history.docsOpenedMsg', { count: openedTitles.length, n: openedTitles.length }));
+      showMessage(t('history.docsOpenedMsg', {
+        count: openedTitles.length,
+        n: openedTitles.length,
+      }))
     }
   } catch (err: any) {
-    warn('[DeletionHistory] 跳转文档失败:', err);
-    showMessage(t('history.jumpFailedMsg', { error: err.message || err }), 5000, 'error');
+    warn('[DeletionHistory] 跳转文档失败:', err)
+    showMessage(t('history.jumpFailedMsg', { error: err.message || err }), 5000, 'error')
   }
 }
 
@@ -632,13 +744,13 @@ async function openDocumentByIds(docIds: string[]) {
  * 点击明细表格中的单个文件“跳转文档”
  */
 async function handleJumpToItemDoc(item: IDeletedItemRecord) {
-  const docIds = collectAffectedDocIds(item.affectedBlocks);
+  const docIds = collectAffectedDocIds(item.affectedBlocks)
   if (docIds.length === 0) {
-    showMessage(t('history.itemNoDocMsg'), 4000, 'info');
-    return;
+    showMessage(t('history.itemNoDocMsg'), 4000, 'info')
+    return
   }
 
-  await openDocumentByIds(docIds);
+  await openDocumentByIds(docIds)
 }
 </script>
 

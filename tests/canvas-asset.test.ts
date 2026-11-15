@@ -197,7 +197,6 @@ describe('canvas-asset module', () => {
         [],
         new Map(),
         new Set(),
-        [],
         canvasGlobalRefs,
         canvasAssets,
       )
@@ -295,14 +294,30 @@ describe('canvas-asset module', () => {
       vi.mocked(api.readDir).mockImplementation(async (path: string) => {
         if (path === '/data/storage/petal/siyuan-canvas') {
           return [
-            { name: 'video.canvas', isDir: false, updated: 1780000 },
-            { name: 'untitled.assets', isDir: true, updated: 1781831 },
+            {
+              name: 'video.canvas',
+              isDir: false,
+              updated: 1780000,
+            },
+            {
+              name: 'untitled.assets',
+              isDir: true,
+              updated: 1781831,
+            },
           ] as any
         }
         if (path === '/data/storage/petal/siyuan-canvas/untitled.assets') {
           return [
-            { name: '1781833642050.webp', isDir: false, updated: 1781833 },
-            { name: 'orphan-unreferenced.png', isDir: false, updated: 1781834 },
+            {
+              name: '1781833642050.webp',
+              isDir: false,
+              updated: 1781833,
+            },
+            {
+              name: 'orphan-unreferenced.png',
+              isDir: false,
+              updated: 1781834,
+            },
           ] as any
         }
         return []
@@ -326,12 +341,22 @@ describe('canvas-asset module', () => {
       })
 
       // 模拟 defaultStorage.stat 返回精确物理尺寸和修改时间
+      // （测试环境适配器为 HTTP，无任意路径 stat 能力，需显式开启以覆盖 stat 路径）
+      vi.spyOn(defaultStorage, 'canStatArbitraryDataPaths').mockReturnValue(true)
       vi.spyOn(defaultStorage, 'stat').mockImplementation(async (filePath: string) => {
         if (filePath.includes('1781833642050.webp')) {
-          return { size: 524288, updated: 1781833, isDir: false }
+          return {
+            size: 524288,
+            updated: 1781833,
+            isDir: false,
+          }
         }
         if (filePath.includes('orphan-unreferenced.png')) {
-          return { size: 1048576, updated: 1781834, isDir: false }
+          return {
+            size: 1048576,
+            updated: 1781834,
+            isDir: false,
+          }
         }
         return null
       })

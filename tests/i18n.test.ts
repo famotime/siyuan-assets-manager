@@ -1,11 +1,21 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+} from 'vitest'
+import {
+  getUiLang,
+  isZhUi,
+  t,
+} from '../src/i18n'
 import enUS from '../src/i18n/en_US.json'
 import zhCN from '../src/i18n/zh_CN.json'
-import { t, getUiLang, isZhUi } from '../src/i18n'
 import { usePlugin } from '../src/utils/plugin-context'
 
 /** 与 src/i18n/index.ts 内部一致的词条值类型（zh 全为字符串） */
-type I18nValue = string | { one: string; other: string }
+type I18nValue = string | { one: string, other: string }
 
 const zhDict = zhCN as unknown as Record<string, I18nValue>
 const enDict = enUS as unknown as Record<string, I18nValue>
@@ -13,7 +23,7 @@ const enDict = enUS as unknown as Record<string, I18nValue>
 /** 提取词条文本中的 {placeholder} 占位符集合 */
 function placeholdersOf(value: I18nValue): Set<string> {
   const text = typeof value === 'string' ? value : `${value.one}\n${value.other}`
-  return new Set(Array.from(text.matchAll(/\{(\w+)\}/g), m => m[1]))
+  return new Set(Array.from(text.matchAll(/\{(\w+)\}/g), (m) => m[1]))
 }
 
 describe('i18n dictionaries', () => {
@@ -67,7 +77,10 @@ describe('t()', () => {
 
   it('interpolates {name} placeholders from params', () => {
     usePlugin({ i18n: { 'x.greet': 'Hello {name}, {n} files' } } as any)
-    expect(t('x.greet', { name: 'a.png', n: 3 })).toBe('Hello a.png, 3 files')
+    expect(t('x.greet', {
+      name: 'a.png',
+      n: 3,
+    })).toBe('Hello a.png, 3 files')
   })
 
   it('leaves unknown placeholders untouched', () => {
@@ -76,7 +89,14 @@ describe('t()', () => {
   })
 
   it('supports {one, other} plural objects picked by params.n', () => {
-    usePlugin({ i18n: { 'x.count': { one: '{n} file', other: '{n} files' } } } as any)
+    usePlugin({
+      i18n: {
+        'x.count': {
+          one: '{n} file',
+          other: '{n} files',
+        },
+      },
+    } as any)
     expect(t('x.count', { n: 1 })).toBe('1 file')
     expect(t('x.count', { n: 5 })).toBe('5 files')
   })

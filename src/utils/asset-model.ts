@@ -163,6 +163,9 @@ export function attachPreExtractedReferences(
   notebookMap: Map<string, string> = new Map(),
   options: { includeMissing?: boolean } = { includeMissing: true },
 ): void {
+  // 目录型引用的前缀索引（懒构建）：避免每个目录型引用都对全量资产做 O(n) 线性扫描
+  let sortedAssetNames: string[] | null = null
+
   for (const block of entries) {
     const referencedAssets = block.rawAssetNames
     const boxName = notebookMap.get(block.box) || ""
@@ -184,23 +187,40 @@ export function attachPreExtractedReferences(
       if (isDirRef) {
         const dirPrefix = canonicalName.endsWith('/') ? canonicalName : rawName
         let matchedAny = false
-        for (const [assetName, asset] of assetsMap.entries()) {
-          if (assetName.startsWith(dirPrefix) && assetName !== dirPrefix) {
-            matchedAny = true
-            if (!asset.references.some((r) => r.id === block.id)) {
-              asset.references.push({
-                id: block.id,
-                root_id: block.root_id,
-                box: block.box,
-                content: block.content,
-                markdown: block.markdown || '',
-                path: block.path,
-                hpath: block.hpath,
-                boxName,
-                readablePath,
-              })
-              asset.refCount++
-            }
+        // 有序键中前缀命中是连续区间：二分定位起点后向右扫，替代全量线性扫描
+        if (!sortedAssetNames) {
+          sortedAssetNames = Array.from(assetsMap.keys()).sort()
+        }
+        let lo = 0
+        let hi = sortedAssetNames.length
+        while (lo < hi) {
+          const mid = (lo + hi) >> 1
+          if (sortedAssetNames[mid] < dirPrefix) {
+            lo = mid + 1
+          } else {
+            hi = mid
+          }
+        }
+        for (let i = lo; i < sortedAssetNames.length && sortedAssetNames[i].startsWith(dirPrefix); i++) {
+          const assetName = sortedAssetNames[i]
+          if (assetName === dirPrefix) {
+            continue
+          }
+          matchedAny = true
+          const asset = assetsMap.get(assetName)!
+          if (!asset.references.some((r) => r.id === block.id)) {
+            asset.references.push({
+              id: block.id,
+              root_id: block.root_id,
+              box: block.box,
+              content: block.content,
+              markdown: block.markdown || '',
+              path: block.path,
+              hpath: block.hpath,
+              boxName,
+              readablePath,
+            })
+            asset.refCount++
           }
         }
         if (matchedAny) {

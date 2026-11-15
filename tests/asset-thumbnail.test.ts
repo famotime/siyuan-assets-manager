@@ -1,6 +1,13 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AssetInfo } from '../src/utils/asset-model';
-import { createThumbnailCache } from '../src/utils/asset-thumbnail';
+import type { AssetInfo } from '../src/utils/asset-model'
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest'
+import { createThumbnailCache } from '../src/utils/asset-thumbnail'
 
 function makeAsset(overrides: Partial<AssetInfo> = {}): AssetInfo {
   return {
@@ -49,9 +56,16 @@ describe('createThumbnailCache · 原始底图', () => {
   it('加载完成前返回空串，完成后返回 ObjectURL', async () => {
     const blob = new Blob(['x'])
     let resolveRead!: (b: Blob | null) => void
-    const readOriginal = vi.fn(() => new Promise<Blob | null>((resolve) => { resolveRead = resolve }))
+    const readOriginal = vi.fn(() =>
+      new Promise<Blob | null>((resolve) => {
+        resolveRead = resolve
+      }),
+    )
     const cache = createThumbnailCache({ readOriginalImage: readOriginal })
-    const asset = makeAsset({ isOriginal: true, originalStoragePath: 'orig-store/orig.png' })
+    const asset = makeAsset({
+      isOriginal: true,
+      originalStoragePath: 'orig-store/orig.png',
+    })
 
     expect(cache.getThumbnailSrc(asset)).toBe('')
     expect(readOriginal).toHaveBeenCalledWith('orig-store/orig.png')
@@ -74,7 +88,11 @@ describe('createThumbnailCache · 原始底图', () => {
 
   it('并发去重：加载进行中不重复发起读取', async () => {
     let resolveRead!: (b: Blob | null) => void
-    const readOriginal = vi.fn(() => new Promise<Blob | null>((resolve) => { resolveRead = resolve }))
+    const readOriginal = vi.fn(() =>
+      new Promise<Blob | null>((resolve) => {
+        resolveRead = resolve
+      }),
+    )
     const cache = createThumbnailCache({ readOriginalImage: readOriginal })
     const asset = makeAsset({ isOriginal: true })
 
@@ -153,7 +171,10 @@ describe('createThumbnailCache · 释放', () => {
   it('invalidate 释放并移除单个资产，未知名称无操作', async () => {
     const readOriginal = vi.fn(async () => new Blob(['x']))
     const cache = createThumbnailCache({ readOriginalImage: readOriginal })
-    const asset = makeAsset({ isOriginal: true, name: 'a.png' })
+    const asset = makeAsset({
+      isOriginal: true,
+      name: 'a.png',
+    })
 
     cache.getThumbnailSrc(asset)
     await Promise.resolve()
@@ -172,13 +193,22 @@ describe('createThumbnailCache · 释放', () => {
     const readOriginal = vi.fn(async () => new Blob(['x']))
     const cache = createThumbnailCache({ readOriginalImage: readOriginal })
 
-    cache.getThumbnailSrc(makeAsset({ isOriginal: true, name: 'a.png' }))
-    cache.getThumbnailSrc(makeAsset({ isOriginal: true, name: 'b.png' }))
+    cache.getThumbnailSrc(makeAsset({
+      isOriginal: true,
+      name: 'a.png',
+    }))
+    cache.getThumbnailSrc(makeAsset({
+      isOriginal: true,
+      name: 'b.png',
+    }))
     await Promise.resolve()
     await Promise.resolve()
 
     cache.dispose()
     expect(vi.mocked(globalThis.URL.revokeObjectURL)).toHaveBeenCalledTimes(2)
-    expect(cache.getThumbnailSrc(makeAsset({ isOriginal: true, name: 'a.png' }))).toBe('')
+    expect(cache.getThumbnailSrc(makeAsset({
+      isOriginal: true,
+      name: 'a.png',
+    }))).toBe('')
   })
 })

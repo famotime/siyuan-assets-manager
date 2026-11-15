@@ -1,7 +1,11 @@
 import type { IAssetReEditMetadata } from '../types/reedit'
-import type { AssetInfo, BlockRef, OrphanOriginalInfo } from './asset-model'
+import type {
+  AssetInfo,
+  BlockRef,
+  OrphanOriginalInfo,
+  PreExtractedBlockEntry,
+} from './asset-model'
 import { t } from '@/i18n'
-import type { scanCanvasAssetsInventory } from './canvas-asset'
 import {
   attachAttributeViewReferences,
   attachPreExtractedReferences,
@@ -10,8 +14,8 @@ import {
   SYSTEM_PROTECTED_ASSETS,
   toPreExtractedEntry,
   updateAssetDocCounts,
-  type PreExtractedBlockEntry,
 } from './asset-model'
+import { scanCanvasAssetsInventory } from './canvas-asset'
 import { normalizeOriginalStoragePath } from './storage'
 
 /**
@@ -103,7 +107,6 @@ export function resolveCatalogPipeline(
   sidecarMetadataList: Array<{ assetName: string, metadata: IAssetReEditMetadata }> = [],
   avReferencesMap: Map<string, BlockRef[]> = new Map(),
   agentAssets: Set<string> = new Set(),
-  avRawContents: string[] = [],
   canvasGlobalRefs: Map<string, BlockRef[]> = new Map(),
   canvasAssets: AssetInfo[] = [],
 ): CatalogInventory {
@@ -116,7 +119,6 @@ export function resolveCatalogPipeline(
     sidecarMetadataList,
     avReferencesMap,
     agentAssets,
-    avRawContents,
     canvasGlobalRefs,
     canvasAssets,
   )
@@ -154,7 +156,6 @@ export function resolveCatalogPipelineFromEntries(
   sidecarMetadataList: Array<{ assetName: string, metadata: IAssetReEditMetadata }> = [],
   avReferencesMap: Map<string, BlockRef[]> = new Map(),
   agentAssets: Set<string> = new Set(),
-  avRawContents: string[] = [],
   canvasGlobalRefs: Map<string, BlockRef[]> = new Map(),
   canvasAssets: AssetInfo[] = [],
 ): CatalogInventory {
@@ -167,33 +168,6 @@ export function resolveCatalogPipelineFromEntries(
   // 1.0 挂载数据库属性视图引用 (Attribute View)
   if (avReferencesMap && avReferencesMap.size > 0) {
     attachAttributeViewReferences(assetsMap, avReferencesMap)
-  }
-
-  // 1.0.1 属性视图全局文本包含保底防御（严格对齐思源官方 UnusedAssets 逻辑）
-  // 对齐 kernel/model/assets.go:2082-2110: bytes.Contains(avData, []byte(asset))
-  if (avRawContents && avRawContents.length > 0) {
-    for (const asset of assetsMap.values()) {
-      if (asset.docCount === 0 && !asset.isSystemProtected) {
-        const targetSearch = `assets/${asset.name}`
-        const bareSearch = asset.name
-        const isContained = avRawContents.some(
-          (raw) => raw.includes(targetSearch) || raw.includes(bareSearch),
-        )
-        if (isContained) {
-          asset.docCount = 1
-          asset.refCount = (asset.refCount || 0) + 1
-          asset.references.push({
-            id: 'av-fallback-containment',
-            root_id: 'av-fallback-containment',
-            box: '',
-            content: t('catalog.avFallbackRefContent'),
-            markdown: '',
-            path: '',
-            readablePath: t('catalog.avFallbackReadablePath'),
-          })
-        }
-      }
-    }
   }
 
   updateAssetDocCounts(assetsMap.values())
@@ -391,7 +365,10 @@ export function resolveCatalogInventory(
   refData: CatalogReferenceData,
   onPhase?: ScanPhaseReporter,
 ): CatalogInventory {
-  onPhase?.({ stage: 'resolve', label: t('catalog.phaseResolve') })
+  onPhase?.({
+    stage: 'resolve',
+    label: t('catalog.phaseResolve'),
+  })
   return resolveCatalogPipelineFromEntries(
     files,
     refData.entries,
@@ -401,7 +378,6 @@ export function resolveCatalogInventory(
     refData.sidecarMetadataList,
     refData.avReferencesMap,
     refData.agentAssets,
-    [],
     refData.canvasInventory?.globalAssetRefs,
     refData.canvasInventory?.canvasAssets,
   )
@@ -422,7 +398,6 @@ export function resolveCatalogInventoryFromSources(
     support.sidecarMetadataList,
     support.avReferencesMap,
     support.agentAssets,
-    [],
     support.canvasInventory?.globalAssetRefs,
     support.canvasInventory?.canvasAssets,
   )

@@ -1,16 +1,26 @@
-import { warn } from './logger';
+import { t } from '@/i18n'
+import { warn } from './logger'
 
 export const IMAGE_EXTENSIONS = new Set([
-  'png', 'jpg', 'jpeg', 'webp', 'bmp', 'gif', 'svg', 'ico', 'avif', 'tiff'
-]);
+  'png',
+  'jpg',
+  'jpeg',
+  'webp',
+  'bmp',
+  'gif',
+  'svg',
+  'ico',
+  'avif',
+  'tiff',
+])
 
 /**
  * 判断是否为图片资源
  */
 export function isImageFile(fileName: string): boolean {
-  if (!fileName) return false;
-  const ext = fileName.split('.').pop()?.toLowerCase() || '';
-  return IMAGE_EXTENSIONS.has(ext);
+  if (!fileName) return false
+  const ext = fileName.split('.').pop()?.toLowerCase() || ''
+  return IMAGE_EXTENSIONS.has(ext)
 }
 
 /**
@@ -18,54 +28,55 @@ export function isImageFile(fileName: string): boolean {
  */
 export async function blobToArrayBuffer(blob: Blob): Promise<ArrayBuffer> {
   if (typeof (blob as any).arrayBuffer === 'function') {
-    return await (blob as any).arrayBuffer();
+    return await (blob as any).arrayBuffer()
   }
   if (typeof (blob as any).bytes === 'function') {
-    const bytes = await (blob as any).bytes();
-    return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+    const bytes = await (blob as any).bytes()
+    return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)
   }
   // 注意：绝不能兜底 blob.text()——按 UTF-8 解码再编码会改变二进制内容，
   // 算出的哈希将静默偏离真实文件，产生错误的"精确重复"判定；
   // 环境缺失原始字节读取能力时宁可让上层显式失败
   return new Promise((resolve, reject) => {
     if (typeof FileReader === 'undefined') {
-      reject(new Error('[dedup-hash] 当前环境无法读取 Blob 原始字节'));
-      return;
+      reject(new Error(t('errors.blobBytesUnavailable')))
+      return
     }
-    const reader = new FileReader();
+    const reader = new FileReader()
     reader.onload = (event: any) => {
-      const res = event?.target?.result || reader.result;
-      resolve(res as ArrayBuffer);
-    };
+      const res = event?.target?.result || reader.result
+      resolve(res as ArrayBuffer)
+    }
     reader.onerror = () => {
-      reject(new Error('[dedup-hash] FileReader 读取 Blob 失败'));
-    };
-    reader.readAsArrayBuffer(blob);
-  });
+      reject(new Error(t('errors.blobReadFailed')))
+    }
+    reader.readAsArrayBuffer(blob)
+  })
 }
 
 /**
  * 计算 Blob 数据的 SHA-256 哈希值
  */
 export async function computeFileHash(blob: Blob): Promise<string> {
-  const arrayBuffer = await blobToArrayBuffer(blob);
+  const arrayBuffer = await blobToArrayBuffer(blob)
   if (typeof crypto !== 'undefined' && crypto.subtle) {
-    const hashBuffer = await crypto.subtle.digest('SHA-256', arrayBuffer);
-    const hashArray = Array.from(new Uint8Array(hashBuffer));
-    return hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
+    const hashBuffer = await crypto.subtle.digest('SHA-256', arrayBuffer)
+    const hashArray = Array.from(new Uint8Array(hashBuffer))
+    return hashArray.map((b) => b.toString(16).padStart(2, '0')).join('')
   }
 
   // 简易保底哈希算法（极端无 crypto.subtle 环境）
-  const u8 = new Uint8Array(arrayBuffer);
-  let h1 = 0xdeadbeef, h2 = 0x41c64e6d;
+  const u8 = new Uint8Array(arrayBuffer)
+  let h1 = 0xDEADBEEF
+  let h2 = 0x41C64E6D
   for (let i = 0; i < u8.length; i++) {
-    const ch = u8[i];
-    h1 = Math.imul(h1 ^ ch, 2654435761);
-    h2 = Math.imul(h2 ^ ch, 1597334677);
+    const ch = u8[i]
+    h1 = Math.imul(h1 ^ ch, 2654435761)
+    h2 = Math.imul(h2 ^ ch, 1597334677)
   }
-  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
-  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
-  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16).padStart(16, '0');
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909)
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909)
+  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16).padStart(16, '0')
 }
 
 /**
@@ -73,130 +84,138 @@ export async function computeFileHash(blob: Blob): Promise<string> {
  * 比较水平相邻像素亮度差，每行 8 次比较，共 64 位
  */
 export function computeDHashFromGrayscale(grayMatrix: number[][]): string {
-  let bits = '';
+  let bits = ''
   for (let row = 0; row < 8; row++) {
     for (let col = 0; col < 8; col++) {
-      const left = grayMatrix[row]?.[col] ?? 0;
-      const right = grayMatrix[row]?.[col + 1] ?? 0;
-      bits += left > right ? '1' : '0';
+      const left = grayMatrix[row]?.[col] ?? 0
+      const right = grayMatrix[row]?.[col + 1] ?? 0
+      bits += left > right ? '1' : '0'
     }
   }
-  return bits.padEnd(64, '0');
+  return bits.padEnd(64, '0')
 }
 
 /**
  * 从图片 Blob 计算 dHash 感知哈希与分辨率
  */
-export async function computeImageDHash(blob: Blob): Promise<{ dHash: string; width: number; height: number } | null> {
+export async function computeImageDHash(blob: Blob): Promise<{ dHash: string, width: number, height: number } | null> {
   return new Promise((resolve) => {
     if (typeof document === 'undefined' || typeof Image === 'undefined') {
-      resolve(null);
-      return;
+      resolve(null)
+      return
     }
 
-    const img = new Image();
-    let url = '';
+    const img = new Image()
+    let url = ''
     try {
-      url = typeof URL !== 'undefined' && URL.createObjectURL ? URL.createObjectURL(blob) : '';
+      url = typeof URL !== 'undefined' && URL.createObjectURL ? URL.createObjectURL(blob) : ''
     } catch (e) {
-      resolve(null);
-      return;
+      resolve(null)
+      return
     }
 
-    let isDone = false;
+    let isDone = false
     const timer = setTimeout(() => {
       if (!isDone) {
-        isDone = true;
+        isDone = true
         if (url) {
-          try { URL.revokeObjectURL(url); } catch (e) {}
+          try {
+            URL.revokeObjectURL(url)
+          } catch (e) {}
         }
-        resolve(null);
+        resolve(null)
       }
-    }, 1500);
+    }, 1500)
 
     const cleanup = () => {
-      isDone = true;
-      clearTimeout(timer);
+      isDone = true
+      clearTimeout(timer)
       if (url) {
-        try { URL.revokeObjectURL(url); } catch (e) {}
+        try {
+          URL.revokeObjectURL(url)
+        } catch (e) {}
       }
-    };
+    }
 
-    img.crossOrigin = 'anonymous';
+    img.crossOrigin = 'anonymous'
 
     img.onload = () => {
-      if (isDone) return;
+      if (isDone) return
       try {
-        const width = img.naturalWidth || img.width || 0;
-        const height = img.naturalHeight || img.height || 0;
+        const width = img.naturalWidth || img.width || 0
+        const height = img.naturalHeight || img.height || 0
 
-        const canvas = document.createElement('canvas');
-        canvas.width = 9;
-        canvas.height = 8;
-        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+        const canvas = document.createElement('canvas')
+        canvas.width = 9
+        canvas.height = 8
+        const ctx = canvas.getContext('2d', { willReadFrequently: true })
         if (!ctx) {
-          cleanup();
-          resolve(null);
-          return;
+          cleanup()
+          resolve(null)
+          return
         }
 
-        ctx.drawImage(img, 0, 0, 9, 8);
-        const imgData = ctx.getImageData(0, 0, 9, 8);
-        const data = imgData.data;
+        ctx.drawImage(img, 0, 0, 9, 8)
+        const imgData = ctx.getImageData(0, 0, 9, 8)
+        const data = imgData.data
 
-        const grayMatrix: number[][] = [];
+        const grayMatrix: number[][] = []
         for (let row = 0; row < 8; row++) {
-          const rowData: number[] = [];
+          const rowData: number[] = []
           for (let col = 0; col < 9; col++) {
-            const idx = (row * 9 + col) * 4;
-            const r = data[idx];
-            const g = data[idx + 1];
-            const b = data[idx + 2];
+            const idx = (row * 9 + col) * 4
+            const r = data[idx]
+            const g = data[idx + 1]
+            const b = data[idx + 2]
             // 标准灰度加权公式
-            const gray = Math.round(0.299 * r + 0.587 * g + 0.114 * b);
-            rowData.push(gray);
+            const gray = Math.round(0.299 * r + 0.587 * g + 0.114 * b)
+            rowData.push(gray)
           }
-          grayMatrix.push(rowData);
+          grayMatrix.push(rowData)
         }
 
-        const dHash = computeDHashFromGrayscale(grayMatrix);
-        cleanup();
-        resolve({ dHash, width, height });
+        const dHash = computeDHashFromGrayscale(grayMatrix)
+        cleanup()
+        resolve({
+          dHash,
+          width,
+          height,
+        })
       } catch (err) {
-        warn('[deduplicate] computeImageDHash error:', err);
-        cleanup();
-        resolve(null);
+        warn('[deduplicate] computeImageDHash error:', err)
+        cleanup()
+        resolve(null)
       }
-    };
+    }
 
     img.onerror = () => {
-      if (isDone) return;
-      cleanup();
-      resolve(null);
-    };
+      if (isDone) return
+      cleanup()
+      resolve(null)
+    }
 
-    img.src = url;
-  });
+    img.src = url
+  })
 }
 
 /**
  * 计算两个 64-bit 哈希的汉明距离（不同位的数量，0~64）
  */
 export function calculateHammingDistance(hashA: string, hashB: string): number {
-  if (!hashA || !hashB || hashA.length !== hashB.length) return 64;
-  let dist = 0;
+  if (!hashA || !hashB || hashA.length !== hashB.length) return 64
+  let dist = 0
   for (let i = 0; i < hashA.length; i++) {
     if (hashA[i] !== hashB[i]) {
-      dist++;
+      dist++
     }
   }
-  return dist;
+  return dist
 }
 
 /**
  * 将汉明距离转换为 0.0 ~ 1.0 的相似度百分比
  */
 export function calculateDHashSimilarity(hashA: string, hashB: string): number {
-  const dist = calculateHammingDistance(hashA, hashB);
-  return Math.max(0, 1 - dist / 64);
+  const dist = calculateHammingDistance(hashA, hashB)
+  return Math.max(0, 1 - dist / 64)
 }

@@ -1,25 +1,33 @@
-import { t } from '@/i18n'
+import type { BlockRef } from './asset-model'
+import type { IAffectedViewCell } from './attribute-view'
 import type {
-  DeletionActionType,
   DeleteDestination,
+  DeletionActionType,
   IDeletedItemRecord,
 } from './deletion-logger'
-import type { AssetInfo } from './siyuan-db'
-import type { BlockRef } from './asset-model'
 import type { IBlockAnchor } from './rollback-anchor'
-import type { IAffectedViewCell } from './attribute-view'
+import type { AssetInfo } from './siyuan-db'
+import { t } from '@/i18n'
 import {
   pushMsg,
   sql,
 } from '../api'
 import { isImageAsset } from './asset-list'
-import { deleteCanvasAssetFile } from './canvas-asset'
+import {
+  captureAttributeViewAssetCells,
+  resolveAttributeViewReferences,
+} from './attribute-view'
+import {
+  deleteCanvasAssetFile,
+  scanCanvasAssetsInventory,
+} from './canvas-asset'
 import {
   recordDeletionBatch,
 } from './deletion-logger'
 import {
   deleteOriginalImage,
   isTrashSupported,
+  listAllAssetMetadataFiles,
   readOriginalImage,
 } from './file-system'
 import { captureAssetThumbnail } from './image-editor'
@@ -28,13 +36,15 @@ import {
   captureBlockAnchors,
   createChildBlocksCache,
 } from './rollback-anchor'
-import { batchQueryAssetsReferenceCounts, captureAssetAttrSnapshots, removeAssetFromBlocks } from './siyuan-block'
+import {
+  batchQueryAssetsReferenceCounts,
+  captureAssetAttrSnapshots,
+  removeAssetFromBlocks,
+} from './siyuan-block'
 import {
   deleteAssetFile,
   isCanvasRef,
 } from './siyuan-db'
-import { captureAttributeViewAssetCells } from './attribute-view'
-import { listAllAssetMetadataFiles } from './file-system'
 import { normalizeOriginalStoragePath } from './storage'
 
 export interface IConfirmDialogOptions {
@@ -108,7 +118,7 @@ export function buildSingleDeleteConfirmMessage(asset: AssetInfo): IConfirmDialo
     // 画布引用无法自动清理，必须如实告知清理后条目仍会出现
     const canvasRefCount = (asset.references || []).filter((r) => isCanvasRef(r)).length
     if (canvasRefCount > 0) {
-      confirmMsg += '\n\n' + t('cleanup.missingCanvasRefWarn', { n: canvasRefCount })
+      confirmMsg += `\n\n${t('cleanup.missingCanvasRefWarn', { n: canvasRefCount })}`
     }
     if (asset.docCount > 1) {
       confirmMsg = t('cleanup.missingMultiDocWarning', {
@@ -248,8 +258,14 @@ export function buildUnifiedCleanupConfirmMessage(summary: ICleanupSummary): ICo
       : t('cleanup.unifiedNoTrashIntro'),
     '',
     t('cleanup.unifiedListHeader'),
-    t('cleanup.unifiedLineUnreferenced', { n: summary.unreferencedCount, sizeText: summary.unreferencedSizeText }),
-    t('cleanup.unifiedLineOrphanOriginals', { n: summary.orphanOriginalsCount, sizeText: summary.orphanOriginalsSizeText }),
+    t('cleanup.unifiedLineUnreferenced', {
+      n: summary.unreferencedCount,
+      sizeText: summary.unreferencedSizeText,
+    }),
+    t('cleanup.unifiedLineOrphanOriginals', {
+      n: summary.orphanOriginalsCount,
+      sizeText: summary.orphanOriginalsSizeText,
+    }),
     t('cleanup.lineSizeEstimate', { sizeText: summary.sizeText }),
     '',
     isTrashSupported()
@@ -318,7 +334,10 @@ async function collectRefSnapshots(
     }
   }
 
-  return { snippets, blocksToCapture }
+  return {
+    snippets,
+    blocksToCapture,
+  }
 }
 
 /**
@@ -343,7 +362,10 @@ async function deleteAssetWithRefCleanup(asset: AssetInfo) {
     await removeAssetFromBlocks(asset.references, asset.name)
   }
 
-  return { ialSnapshots, affectedViewCells }
+  return {
+    ialSnapshots,
+    affectedViewCells,
+  }
 }
 
 /**
@@ -506,11 +528,17 @@ export async function executeSingleAssetDeletion(
       } catch {}
     }
 
-    const { snippets, blocksToCapture } = await collectRefSnapshots(asset.references)
+    const {
+      snippets,
+      blocksToCapture,
+    } = await collectRefSnapshots(asset.references)
     const affectedBlockRecords = await captureBlockAnchors(blocksToCapture, createChildBlocksCache())
 
     // 本体删除与引用清理（含删除前 IAL / 数据库单元格快照采集）
-    const { ialSnapshots, affectedViewCells } = await deleteAssetWithRefCleanup(asset)
+    const {
+      ialSnapshots,
+      affectedViewCells,
+    } = await deleteAssetWithRefCleanup(asset)
 
     notify(
       asset.isMissing
@@ -571,11 +599,17 @@ export async function executeBatchAssetsDeletion(
         if (asset.references && asset.references.length > 0) {
           hasAnyRollbackableRefs = true
         }
-        const { snippets, blocksToCapture } = await collectRefSnapshots(asset.references)
+        const {
+          snippets,
+          blocksToCapture,
+        } = await collectRefSnapshots(asset.references)
         const affectedBlockRecords = await captureBlockAnchors(blocksToCapture, anchorCache)
 
         // 本体删除与引用清理（含删除前 IAL / 数据库单元格快照采集）
-        const { ialSnapshots, affectedViewCells } = await deleteAssetWithRefCleanup(asset)
+        const {
+          ialSnapshots,
+          affectedViewCells,
+        } = await deleteAssetWithRefCleanup(asset)
 
         if (asset.isMissing) {
           deletedMissingCount++
@@ -602,7 +636,10 @@ export async function executeBatchAssetsDeletion(
     if (deletedOriginalCount > 0) parts.push(t('cleanup.countOriginalPart', { n: deletedOriginalCount }))
     if (deletedMissingCount > 0) parts.push(t('cleanup.countMissingPart', { n: deletedMissingCount }))
     const countText = parts.length > 0 ? parts.join(t('cleanup.countListSeparator')) : t('cleanup.zeroItemsText')
-    notify(t('cleanup.batchDeleteDoneNotify', { countText, sizeText: summary.sizeText }))
+    notify(t('cleanup.batchDeleteDoneNotify', {
+      countText,
+      sizeText: summary.sizeText,
+    }))
     return {
       success: true,
       deletedRegularCount,
@@ -679,6 +716,26 @@ export async function executeUnifiedCleanup(
       })
       skippedRecentlyReferenced += orphanOriginals.length - stillOrphanOriginals.length
       orphanOriginals = stillOrphanOriginals
+
+      // blocks 表核查不到属性视图单元格与画布节点引用——扫描→清理间隙里
+      // 新增的这两类引用必须补一道实时核查，否则仍可能误删
+      const avRefs = await resolveAttributeViewReferences(new Map())
+      const canvasInventory = await scanCanvasAssetsInventory()
+      const canvasGlobalRefs = canvasInventory?.globalAssetRefs
+      const canvasAssetList = canvasInventory?.canvasAssets || []
+      const hasLiveNonBlockRef = (name: string): boolean => {
+        if (avRefs && (avRefs.get(name)?.length ?? 0) > 0) return true
+        if (canvasGlobalRefs && (canvasGlobalRefs.get(name)?.length ?? 0) > 0) return true
+        return canvasAssetList.some((c) => c.name === name && (c.references?.length ?? 0) > 0)
+      }
+      const beforeExtra = unreferencedAssets.length + orphanOriginals.length
+      unreferencedAssets = unreferencedAssets.filter((a) => !hasLiveNonBlockRef(a.name))
+      orphanOriginals = orphanOriginals.filter((o) => {
+        const rendered = renderedByOriginalPath.get(normalizeOriginalStoragePath(o.path || o.name))
+        return !hasLiveNonBlockRef(o.name) && (!rendered || !hasLiveNonBlockRef(rendered))
+      })
+      skippedRecentlyReferenced += beforeExtra - (unreferencedAssets.length + orphanOriginals.length)
+
       if (skippedRecentlyReferenced > 0) {
         notify(t('cleanup.recheckSkippedNotify', { n: skippedRecentlyReferenced }))
       }

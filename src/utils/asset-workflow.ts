@@ -1,29 +1,35 @@
-import type { AssetInfo, BlockRef } from './siyuan-db'
 import type { IAssetReEditMetadata } from '../types/reedit'
-import {
-  saveAssetFile as defaultSaveAssetFile,
-  renameAssetFile as defaultRenameAssetFile,
-  dataURLToBlob,
-  saveOriginalImage as defaultSaveOriginalImage,
-  readAssetFile as defaultReadAssetFile,
-  deleteAssetFile as defaultDeleteAssetFile,
-  saveAssetMetadataFile as defaultSaveAssetMetadataFile,
-  readAssetMetadataFile as defaultReadAssetMetadataFile,
-  deleteAssetMetadataFile as defaultDeleteAssetMetadataFile,
-} from './file-system'
-import {
-  replaceAssetInBlocks as defaultReplaceAssetInBlocks,
-  setImageBlockReEditData as defaultSetImageBlockReEditData,
-  getImageBlockReEditData as defaultGetImageBlockReEditData,
-} from './siyuan-block'
-import {
-  getAssetInfoByName as defaultGetAssetInfoByName,
+import type {
+  AssetInfo,
+  BlockRef,
 } from './siyuan-db'
 import {
   buildEditedAssetName,
   resolveRenameAssetName,
 } from './asset-actions'
-import { warn, error } from './logger'
+import {
+  dataURLToBlob,
+  deleteAssetFileRaw as defaultDeleteAssetFile,
+  deleteAssetMetadataFile as defaultDeleteAssetMetadataFile,
+  readAssetFile as defaultReadAssetFile,
+  readAssetMetadataFile as defaultReadAssetMetadataFile,
+  renameAssetFile as defaultRenameAssetFile,
+  saveAssetFile as defaultSaveAssetFile,
+  saveAssetMetadataFile as defaultSaveAssetMetadataFile,
+  saveOriginalImage as defaultSaveOriginalImage,
+} from './file-system'
+import {
+  error,
+  warn,
+} from './logger'
+import {
+  getImageBlockReEditData as defaultGetImageBlockReEditData,
+  replaceAssetInBlocks as defaultReplaceAssetInBlocks,
+  setImageBlockReEditData as defaultSetImageBlockReEditData,
+} from './siyuan-block'
+import {
+  getAssetInfoByName as defaultGetAssetInfoByName,
+} from './siyuan-db'
 
 export interface SaveEditedAssetParams {
   oldName: string
@@ -32,7 +38,7 @@ export interface SaveEditedAssetParams {
   vectorData?: any
   isReEditMode?: boolean
   originalStoragePath?: string
-  originalSize?: { width: number; height: number }
+  originalSize?: { width: number, height: number }
   promptOnDeleteOriginal?: boolean
   onConfirmDelete?: (oldName: string, newName: string) => Promise<boolean>
 }

@@ -1,14 +1,18 @@
-import {
-  sql,
-} from "../api"
-import { fetchCatalogInventory, fillMissingAssetStats } from "./asset-catalog"
-import { extractAssetNamesFromMarkdown } from "./asset-markdown"
+import type { IAssetReEditMetadata } from "../types/reedit"
 import type {
   AssetInfo,
   BlockRef,
   OrphanOriginalInfo,
 } from "./asset-model"
-import type { IAssetReEditMetadata } from "../types/reedit"
+import { t } from "@/i18n"
+import {
+  sql,
+} from "../api"
+import {
+  fetchCatalogInventory,
+  fillMissingAssetStats,
+} from "./asset-catalog"
+import { extractAssetNamesFromMarkdown } from "./asset-markdown"
 import {
   formatReadableDocPath,
   getNotebookMap,
@@ -81,11 +85,11 @@ export async function getAllAssetsInfo(): Promise<AssetInfo[]> {
  */
 export async function deleteAssetFile(fileName: string, moveToTrash: boolean = true): Promise<void> {
   if (SYSTEM_PROTECTED_ASSETS.has(fileName)) {
-    throw new Error(`系统关键文件 [${fileName}] 受保护，禁止删除`)
+    throw new Error(t('errors.protectedAssetDelete', { name: fileName }))
   }
   const ok = await deleteAsset(fileName, moveToTrash)
   if (!ok) {
-    throw new Error(`删除资产文件 [${fileName}] 失败`)
+    throw new Error(t('errors.assetDeleteFailed', { name: fileName }))
   }
   try {
     await deleteAssetMetadataFile(fileName)
