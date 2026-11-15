@@ -146,7 +146,9 @@ export class ElectronStorageAdapter implements IStorageAdapter {
       const st = this.fs.statSync(targetPath);
       return {
         size: st.size,
-        updated: st.mtimeMs || Date.now(),
+        // 与 statAsync / http 适配器口径一致：mtime 异常时回退 0，
+        // 不能回退 Date.now()（会谎称"刚刚修改过"，破坏指纹有效性判定）
+        updated: st.mtimeMs || 0,
         isDir: typeof st.isDirectory === 'function' ? st.isDirectory() : false,
       };
     } catch (e) {
@@ -211,10 +213,23 @@ export class ElectronStorageAdapter implements IStorageAdapter {
   async read(absolutePath: string): Promise<Blob | null> {
     try {
       const realPath = this.resolveRealPath(absolutePath);
-      if (this.fs.existsSync(realPath)) {
-        const buffer = this.fs.readFileSync(realPath);
-        return new Blob([buffer]);
+      let targetPath = realPath;
+      if (!this.fs.existsSync(targetPath)) {
+        // 与 stat / deleteToTrash 口径一致：编码路径（如含 %20）解码后重试，
+        // 避免"stat 成功但 read 失败"的不对称
+        try {
+          const decoded = decodeURIComponent(targetPath);
+          if (this.fs.existsSync(decoded)) {
+            targetPath = decoded;
+          } else {
+            return null;
+          }
+        } catch (e) {
+          return null;
+        }
       }
+      const buffer = this.fs.readFileSync(targetPath);
+      return new Blob([buffer]);
     } catch (e) {
       error(`[ElectronStorageAdapter] read failed for ${absolutePath}:`, e);
     }
@@ -236,10 +251,22 @@ export class ElectronStorageAdapter implements IStorageAdapter {
   async delete(absolutePath: string): Promise<boolean> {
     try {
       const realPath = this.resolveRealPath(absolutePath);
-      if (this.fs.existsSync(realPath)) {
-        this.fs.unlinkSync(realPath);
-        return true;
+      let targetPath = realPath;
+      if (!this.fs.existsSync(targetPath)) {
+        // 与 stat / deleteToTrash 口径一致：编码路径（如含 %20）解码后重试
+        try {
+          const decoded = decodeURIComponent(targetPath);
+          if (this.fs.existsSync(decoded)) {
+            targetPath = decoded;
+          } else {
+            return false;
+          }
+        } catch (e) {
+          return false;
+        }
       }
+      this.fs.unlinkSync(targetPath);
+      return true;
     } catch (e) {
       error(`[ElectronStorageAdapter] unlinkSync failed for ${absolutePath}:`, e);
     }
