@@ -836,3 +836,87 @@ describe('rollback-engine unit tests', () => {
     expect(result.report.failedBlocksCount).toBe(0)
   })
 })
+
+describe('rollback-engine 批次执行锁', () => {
+  let mockStorage: Record<string, any> = {}
+
+  beforeEach(() => {
+    mockStorage = {}
+    vi.clearAllMocks()
+
+    const mockPlugin: any = {
+      settings: { deletionHistoryLimit: 10 },
+      loadData: vi.fn(async (file: string) => mockStorage[file] || null),
+      saveData: vi.fn(async (file: string, data: any) => {
+        mockStorage[file] = data
+      }),
+      removeData: vi.fn(async (file: string) => {
+        delete mockStorage[file]
+      }),
+    }
+
+    usePlugin(mockPlugin)
+  })
+
+  async function recordSingleFileBatch(): Promise<string> {
+    await setDeletionHistoryLimit(10)
+    const batch = await recordDeletionBatch({
+      actionType: 'single-delete',
+      destination: 'os-trash',
+      freedBytes: 100,
+      canRollback: true,
+      items: [
+        {
+          fileName: 'lock-test.png',
+          originalRelativePath: 'data/assets/lock-test.png',
+          size: 100,
+          affectedBlocks: [{ id: 'lock-block' }],
+        },
+      ],
+    })
+    return batch!.id
+  }
+
+  it('同一批次并发调用第二个 rollbackBatch 被执行锁拒绝', async () => {
+    const batchId = await recordSingleFileBatch()
+
+    // 让 sql 第一次调用挂起，模拟长时间回滚
+    let releaseFirst!: () => void
+    const gate = new Promise<void>((resolve) => {
+      releaseFirst = resolve
+    })
+    let sqlCalls = 0
+    ;(sql as any).mockImplementation(async () => {
+      sqlCalls++
+      if (sqlCalls === 1) {
+        await gate
+        return []
+      }
+      return []
+    })
+
+    const first = rollbackBatch(batchId)
+    // 等待第一条 sql 进入挂起状态后再发起并发调用
+    await vi.waitFor(() => expect(sqlCalls).toBe(1))
+
+    await expect(rollbackBatch(batchId)).rejects.toThrow('正在回退中')
+
+    releaseFirst()
+    const result = await first
+    expect(result.success).toBe(true)
+  })
+
+  it('回滚完成后锁被释放，同批次可再次进入守卫链', async () => {
+    const batchId = await recordSingleFileBatch()
+
+    ;(sql as any).mockResolvedValue([]) // 所有块视为已删除 → 全部安全跳过
+    ;(updateBlock as any).mockResolvedValue({ code: 0 })
+
+    const first = await rollbackBatch(batchId)
+    expect(first.success).toBe(true)
+
+    // 第一次回滚 failedBlocksCount===0 → isRolledBack=true。
+    // 若锁未释放，第二次会撞"正在回退中"而非"已回退过"
+    await expect(rollbackBatch(batchId)).rejects.toThrow('此前已执行过回退')
+  })
+})

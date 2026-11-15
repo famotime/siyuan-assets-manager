@@ -404,6 +404,7 @@
   },
   "history.blockedBefore": "This batch was permanently deleted (no OS recycle bin in the current environment), and ",
   "history.blockedTitle": "Rollback disabled: ",
+  "history.checkingPresenceBtn": "Checking files...",
   "history.checklistCopiedMsg": {
     "one": "Copied the list of {count} file to put back to the clipboard",
     "other": "Copied the list of {count} files to put back to the clipboard"
@@ -488,6 +489,7 @@
   "history.restoreNoticePrefix": "Physical resource files must be ",
   "history.rollbackBlockedBtn": "Cannot roll back (files permanently deleted)",
   "history.rollbackBlockedMsg": "The files in this batch were permanently deleted and cannot be recovered; rolling back would only create broken references, so the operation is blocked",
+  "history.rollbackCloseBlockedMsg": "A rollback is in progress; wait for it to finish before closing",
   "history.rollbackConfirmBtn": "Start rollback",
   "history.rollbackDoneExtra": " ({parts})",
   "history.rollbackDoneMsg": {
@@ -629,6 +631,7 @@
   "preview.unmute": "Unmute (restore sound)",
   "rollback.approximate": "Approximate restore",
   "rollback.batchAlreadyRolledBack": "Batch [{batchId}] has already been rolled back; do not repeat the operation",
+  "rollback.batchInProgress": "Batch [{batchId}] is being rolled back; wait for the current rollback to finish",
   "rollback.batchNotFound": "Batch [{batchId}] not found; unable to roll back",
   "rollback.batchNotRollbackable": "Batch [{batchId}] is of type [{actionType}], which does not support reference syntax rollback",
   "rollback.degradedPosition": "Position degraded",

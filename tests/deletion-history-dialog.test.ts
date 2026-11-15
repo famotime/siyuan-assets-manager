@@ -15,6 +15,10 @@ import {
 } from 'vue'
 import DeletionHistoryDialog from '../src/components/DeletionHistoryDialog.vue'
 import * as deletionLogger from '../src/utils/deletion-logger'
+import {
+  checkRollbackFilePresence,
+  rollbackBatch,
+} from '../src/utils/rollback-engine'
 
 describe('deletionHistoryDialog component visibility and reload behavior', () => {
   let app: App | null = null
@@ -564,3 +568,173 @@ describe('deletionHistoryDialog component visibility and reload behavior', () =>
   })
 })
 
+
+describe('rollback confirm dialog 关闭通道守卫（P0 并发回滚防护）', () => {
+  let app: App | null = null
+  let mountContainer: HTMLDivElement
+
+  const releaseRollback: { resolve?: (v: any) => void } = {}
+
+  vi.mock('../src/utils/rollback-engine', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('../src/utils/rollback-engine')>()
+    return {
+      ...actual,
+      rollbackBatch: vi.fn().mockImplementation(() => new Promise((resolve) => {
+        releaseRollback.resolve = resolve
+      })),
+      checkRollbackFilePresence: vi.fn().mockResolvedValue([
+        {
+          fileName: 'deleted_pic.png',
+          present: true,
+        },
+      ]),
+    }
+  })
+
+  beforeEach(() => {
+    mountContainer = document.createElement('div')
+    document.body.appendChild(mountContainer)
+    // 前一个 describe 的 afterEach 会 restoreAllMocks，重置模块工厂 mock 的实现，
+    // 这里按用例重新注入：rollbackBatch 挂起直到用例显式放行
+    vi.mocked(rollbackBatch).mockImplementation(() => new Promise((resolve) => {
+      releaseRollback.resolve = resolve
+    }))
+    vi.mocked(checkRollbackFilePresence).mockResolvedValue([
+      {
+        fileName: 'deleted_pic.png',
+        present: true,
+      },
+    ])
+  })
+
+  afterEach(() => {
+    app?.unmount()
+    mountContainer.remove()
+    const overlays = document.body.querySelectorAll('.am-history-dialog-overlay')
+    overlays.forEach((el) => el.remove())
+    vi.restoreAllMocks()
+  })
+
+  async function mountWithRollbackableBatch() {
+    const rollbackableBatch: deletionLogger.IDeletionBatch = {
+      id: 'batch_rb_1',
+      timestamp: Date.now(),
+      actionType: 'single-delete',
+      destination: 'os-trash',
+      items: [
+        {
+          fileName: 'deleted_pic.png',
+          originalRelativePath: 'data/assets/deleted_pic.png',
+          size: 1024,
+        },
+      ],
+      freedBytes: 1024,
+      canRollback: true,
+      isRolledBack: false,
+    }
+
+    vi.spyOn(deletionLogger, 'getDeletionHistory').mockResolvedValue([rollbackableBatch])
+    vi.spyOn(deletionLogger, 'getDeletionHistoryLimit').mockResolvedValue(10)
+
+    const isVisible = ref(true)
+    const Wrapper = {
+      components: { DeletionHistoryDialog },
+      setup() {
+        return { isVisible }
+      },
+      template: `<DeletionHistoryDialog v-model:visible="isVisible" />`,
+    }
+
+    app = createApp(Wrapper)
+    app.mount(mountContainer)
+    await nextTick()
+    await new Promise((resolve) => setTimeout(resolve, 30))
+    await nextTick()
+
+    // 点击卡片上的回退按钮，打开内嵌确认框
+    const rollbackBtn = mountContainer.querySelector('.btn-rollback') as HTMLButtonElement
+    expect(rollbackBtn).not.toBeNull()
+    rollbackBtn.click()
+    await nextTick()
+    await new Promise((resolve) => setTimeout(resolve, 30))
+    await nextTick()
+    return isVisible
+  }
+
+  function getConfirmMask(): HTMLElement | null {
+    return mountContainer.querySelector('.am-modal-mask.am-inner-modal')
+  }
+
+  it('回滚执行中：遮罩点击不关闭确认框，回滚结束后由流程关闭', async () => {
+    await mountWithRollbackableBatch()
+    expect(getConfirmMask()).not.toBeNull()
+
+    // 点击确认按钮触发 executeRollback → rollbackBatch mock 挂起 → isRollingBack=true
+    const confirmBtn = mountContainer.querySelector(".rollback-confirm-dialog .am-btn--primary") as HTMLButtonElement
+    expect(confirmBtn).not.toBeNull()
+    confirmBtn.click()
+    await nextTick()
+
+    expect(getConfirmMask()).not.toBeNull()
+
+    // 遮罩自身被点击（target === currentTarget）不应关闭
+    const mask = getConfirmMask()!
+    mask.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    await nextTick()
+    expect(getConfirmMask()).not.toBeNull()
+
+    // 回滚完成后流程自动关闭确认框
+    releaseRollback.resolve?.({
+      success: true,
+      batchId: 'batch_rb_1',
+      report: {
+        restoredBlocksCount: 0,
+        skippedBlocksCount: 0,
+        failedBlocksCount: 0,
+      },
+      restoredFileNames: [],
+    })
+    await new Promise((resolve) => setTimeout(resolve, 30))
+    await nextTick()
+    expect(getConfirmMask()).toBeNull()
+  })
+
+  it('回滚执行中：Esc 不关闭确认框也不关闭整个弹窗', async () => {
+    const isVisible = await mountWithRollbackableBatch()
+
+    const confirmBtn = mountContainer.querySelector(".rollback-confirm-dialog .am-btn--primary") as HTMLButtonElement
+    confirmBtn.click()
+    await nextTick()
+
+    window.dispatchEvent(new KeyboardEvent('keydown', {
+      key: 'Escape',
+      bubbles: true,
+    }))
+    await nextTick()
+
+    // 确认框与外层弹窗都仍保持打开
+    expect(getConfirmMask()).not.toBeNull()
+    expect(mountContainer.querySelector('.deletion-history-dialog')).not.toBeNull()
+
+    releaseRollback.resolve?.({
+      success: true,
+      batchId: 'batch_rb_1',
+      report: {
+        restoredBlocksCount: 0,
+        skippedBlocksCount: 0,
+        failedBlocksCount: 0,
+      },
+      restoredFileNames: [],
+    })
+    await new Promise((resolve) => setTimeout(resolve, 30))
+    await nextTick()
+
+    // 回滚完成后 Esc 恢复正常语义：关闭整个弹窗
+    window.dispatchEvent(new KeyboardEvent('keydown', {
+      key: 'Escape',
+      bubbles: true,
+    }))
+    await nextTick()
+    expect(isVisible.value).toBe(false)
+  })
+})

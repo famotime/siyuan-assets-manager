@@ -155,7 +155,7 @@
       <div
         v-if="rollbackConfirmBatch"
         class="am-modal-mask am-inner-modal"
-        @click.self="rollbackConfirmBatch = null"
+        @click.self="closeRollbackConfirm"
       >
         <div class="am-modal-dialog rollback-confirm-dialog">
           <div class="confirm-header">
@@ -253,16 +253,17 @@
             <button
               class="am-btn am-btn--secondary"
               :disabled="isRollingBack"
-              @click="rollbackConfirmBatch = null"
+              @click="closeRollbackConfirm"
             >
               {{ t('common.cancel') }}
             </button>
             <button
               class="am-btn am-btn--primary"
-              :disabled="isRollingBack || isRollbackBlocked"
+              :disabled="isRollingBack || isRollbackBlocked || isLoadingPresence"
               @click="executeRollback"
             >
               <span v-if="isRollingBack">{{ t('history.rollingBackBtn') }}</span>
+              <span v-else-if="isLoadingPresence">{{ t('history.checkingPresenceBtn') }}</span>
               <span v-else-if="isRollbackBlocked">{{ t('history.rollbackBlockedBtn') }}</span>
               <span v-else>{{ t('history.rollbackConfirmBtn') }}</span>
             </button>
@@ -376,12 +377,24 @@ let hoverPreviewTimeout: number | null = null
 const rollbackConfirmBatch = ref<IDeletionBatch | null>(null)
 const isRollingBack = ref<boolean>(false)
 
+/**
+ * 回滚确认框的唯一关闭出口：回滚执行中一律拒绝关闭。
+ * 此前 Esc / 遮罩点击 / 取消按钮三条通道各自直接置 null，
+ * 绕过 isRollingBack 后可对同一批次再次触发回退，
+ * 引擎侧防重入是启动时快照，拦不住 → 并发 rollbackBatch 会重复插入块。
+ */
+function closeRollbackConfirm() {
+  if (isRollingBack.value) return
+  rollbackConfirmBatch.value = null
+  rollbackFilePresence.value = []
+}
+
 function handleKeydown(e: KeyboardEvent) {
   if (e.key === 'Escape' && props.visible) {
     e.preventDefault()
     e.stopPropagation()
     if (rollbackConfirmBatch.value) {
-      rollbackConfirmBatch.value = null
+      closeRollbackConfirm()
     } else {
       handleClose()
     }
@@ -472,6 +485,13 @@ async function loadDocTitles() {
 }
 
 function handleClose() {
+  // 回滚执行中禁止关闭整个弹窗：关闭后合并/回滚续体仍在后台执行，
+  // 用户会失去对正在改写文档的操作的全部可见性与控制
+  if (isRollingBack.value) {
+    showMessage(t('history.rollbackCloseBlockedMsg'), 5000, 'info')
+    return
+  }
+  closeRollbackConfirm()
   emit('update:visible', false)
 }
 
@@ -509,6 +529,11 @@ async function handleLimitChange() {
 }
 
 async function handleClearAll() {
+  // 回滚执行中清空历史会让在飞的 updateBatchStatus 找不到批次，回滚报告丢失
+  if (isRollingBack.value) {
+    showMessage(t('history.rollbackCloseBlockedMsg'), 5000, 'info')
+    return
+  }
   const confirmed = await showConfirm({
     title: t('history.clearConfirmTitle'),
     message: t('history.clearConfirmMsg'),
@@ -618,22 +643,31 @@ function isRollbackFileMissing(fileName: string): boolean {
   return Boolean(entry && !entry.present)
 }
 
+/** 预检请求代次：连续打开不同批次确认框时，晚返回的旧预检不得覆盖新批次的结果 */
+let presenceRequestSeq = 0
+
 async function openRollbackConfirm(batch: IDeletionBatch) {
   rollbackConfirmBatch.value = batch
   rollbackFilePresence.value = []
+  const seq = ++presenceRequestSeq
   isLoadingPresence.value = true
 
   try {
-    rollbackFilePresence.value = await checkRollbackFilePresence(batch)
+    const presence = await checkRollbackFilePresence(batch)
+    if (seq !== presenceRequestSeq) return
+    rollbackFilePresence.value = presence
   } catch (presenceErr) {
     warn('[DeletionHistoryDialog] 回退文件预检失败:', presenceErr)
   } finally {
-    isLoadingPresence.value = false
+    if (seq === presenceRequestSeq) {
+      isLoadingPresence.value = false
+    }
   }
 }
 
 async function executeRollback() {
   if (!rollbackConfirmBatch.value) return
+  if (isRollingBack.value) return
   if (isRollbackBlocked.value) {
     showMessage(t('history.rollbackBlockedMsg'), 5000, 'error')
     return

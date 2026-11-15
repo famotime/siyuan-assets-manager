@@ -46,6 +46,17 @@ export interface IRollbackExecutionResult {
 }
 
 /**
+ * 模块级回滚执行锁（按批次 id 粒度）。
+ *
+ * rollbackBatch 的防重入检查读取的是启动时的历史快照（batch.isRolledBack），
+ * 而该标志要到全部块处理完才会写回——TOCTOU 窗口覆盖整个回滚过程。
+ * UI 层的 isRollingBack 守卫可被 Esc/遮罩等关闭通道绕过，因此引擎自身
+ * 必须持锁：同批次第二个 rollbackBatch 直接拒绝，防止对"块已删除"的
+ * 批次并发走 insertBlock 重建路径导致同一引用被插入两次。
+ */
+const activeRollbackBatchIds = new Set<string>()
+
+/**
  * 获取批次需由用户从操作系统回收站放回的文件名清单
  */
 export function getRollbackChecklist(batch: IDeletionBatch): string[] {
@@ -196,6 +207,20 @@ export async function rollbackBatch(batchId: string): Promise<IRollbackExecution
     throw new Error(t('rollback.batchAlreadyRolledBack', { batchId }))
   }
 
+  if (activeRollbackBatchIds.has(batchId)) {
+    throw new Error(t('rollback.batchInProgress', { batchId }))
+  }
+  activeRollbackBatchIds.add(batchId)
+  try {
+    return await executeRollbackLocked(batch)
+  } finally {
+    activeRollbackBatchIds.delete(batchId)
+  }
+}
+
+/** 持锁执行回滚主体；仅可由 rollbackBatch 在持有批次锁后调用 */
+async function executeRollbackLocked(batch: IDeletionBatch): Promise<IRollbackExecutionResult> {
+  const batchId = batch.id
   let restoredBlocksCount = 0
   let skippedBlocksCount = 0
   let failedBlocksCount = 0
