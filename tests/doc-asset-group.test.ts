@@ -1,11 +1,19 @@
-import { describe, expect, it } from 'vitest'
+import type { DocAssetGroup } from '../src/utils/asset-list'
+import type {
+  AssetInfo,
+  BlockRef,
+} from '../src/utils/siyuan-db'
+import {
+  describe,
+  expect,
+  it,
+} from 'vitest'
 import {
   applyPinnedDocOrder,
+
   extractDocTitle,
   groupAssetsByDocument,
-  type DocAssetGroup,
 } from '../src/utils/asset-list'
-import type { AssetInfo, BlockRef } from '../src/utils/siyuan-db'
 
 function createRef(options: {
   id: string
@@ -77,7 +85,12 @@ describe('groupAssetsByDocument', () => {
   it('correctly extracts human-readable document title from BlockRef', () => {
     expect(extractDocTitle(doc1RefA)).toBe('Vue3指南')
     expect(extractDocTitle(doc2Ref)).toBe('React实战')
-    expect(extractDocTitle(createRef({ id: 'b4', root_id: 'doc-empty', hpath: '', readablePath: '' }))).toBe('doc-empty')
+    expect(extractDocTitle(createRef({
+      id: 'b4',
+      root_id: 'doc-empty',
+      hpath: '',
+      readablePath: '',
+    }))).toBe('doc-empty')
   })
 
   it('groups assets by document and handles single and multi-referenced assets', () => {
@@ -230,8 +243,14 @@ describe('groupAssetsByDocument', () => {
   })
 
   it('correctly handles search on unreferenced special group', () => {
-    const orphan1 = createAsset({ name: 'unref-header.png', size: 500 })
-    const orphan2 = createAsset({ name: 'random-clip.mp4', size: 1500 })
+    const orphan1 = createAsset({
+      name: 'unref-header.png',
+      size: 500,
+    })
+    const orphan2 = createAsset({
+      name: 'random-clip.mp4',
+      size: 1500,
+    })
 
     // 搜索 "未引用"：应匹配未引用专属分组并展开其名下所有资源
     const groupsByDoc = groupAssetsByDocument([orphan1, orphan2], { searchQuery: '未引用' })
@@ -250,7 +269,7 @@ describe('groupAssetsByDocument', () => {
 describe('applyPinnedDocOrder', () => {
   function makeGroup(
     id: string,
-    options: { totalSize?: number; isUnreferenced?: boolean } = {}
+    options: { totalSize?: number, isUnreferenced?: boolean } = {},
   ): DocAssetGroup {
     return {
       id,

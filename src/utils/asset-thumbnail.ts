@@ -1,5 +1,5 @@
-import { ref } from 'vue'
 import type { AssetInfo } from './asset-model'
+import { ref } from 'vue'
 import { readOriginalImage } from './file-system'
 import { defaultStorage } from './storage'
 
@@ -38,78 +38,78 @@ export function createThumbnailCache(deps: ThumbnailCacheDeps = {}): ThumbnailCa
 
   async function loadOriginalBlobUrl(asset: AssetInfo) {
     if (!asset.isOriginal || blobUrlMap.value[asset.name] || loading.has(asset.name)) {
-      return;
+      return
     }
-    loading.add(asset.name);
+    loading.add(asset.name)
     try {
-      const blob = await readOriginal(asset.originalStoragePath || asset.name);
+      const blob = await readOriginal(asset.originalStoragePath || asset.name)
       if (blob) {
-        blobUrlMap.value[asset.name] = URL.createObjectURL(blob);
+        blobUrlMap.value[asset.name] = URL.createObjectURL(blob)
       }
     } catch (e) {
       // 降级处理
     } finally {
-      loading.delete(asset.name);
+      loading.delete(asset.name)
     }
   }
 
   async function loadCanvasAssetBlobUrl(asset: AssetInfo) {
     if (!asset.isCanvasAsset || blobUrlMap.value[asset.name] || loading.has(asset.name)) {
-      return;
+      return
     }
-    loading.add(asset.name);
+    loading.add(asset.name)
     try {
-      const blob = await readCanvas(asset.canvasAssetStoragePath || asset.name);
+      const blob = await readCanvas(asset.canvasAssetStoragePath || asset.name)
       if (blob) {
-        blobUrlMap.value[asset.name] = URL.createObjectURL(blob);
+        blobUrlMap.value[asset.name] = URL.createObjectURL(blob)
       }
     } catch (e) {
     } finally {
-      loading.delete(asset.name);
+      loading.delete(asset.name)
     }
   }
 
   function getThumbnailSrc(asset: AssetInfo): string {
     if (asset.isOriginal) {
       if (blobUrlMap.value[asset.name]) {
-        return blobUrlMap.value[asset.name];
+        return blobUrlMap.value[asset.name]
       }
-      loadOriginalBlobUrl(asset);
-      return '';
+      loadOriginalBlobUrl(asset)
+      return ''
     }
     if (asset.isCanvasAsset) {
       if (blobUrlMap.value[asset.name]) {
-        return blobUrlMap.value[asset.name];
+        return blobUrlMap.value[asset.name]
       }
-      loadCanvasAssetBlobUrl(asset);
-      return '';
+      loadCanvasAssetBlobUrl(asset)
+      return ''
     }
-    const versionQuery = asset.updated ? `?t=${asset.updated}` : '';
-    return `/assets/${asset.name}${versionQuery}`;
+    const versionQuery = asset.updated ? `?t=${asset.updated}` : ''
+    return `/assets/${asset.name}${versionQuery}`
   }
 
   function invalidate(assetName: string) {
     if (blobUrlMap.value[assetName]) {
       try {
-        URL.revokeObjectURL(blobUrlMap.value[assetName]);
+        URL.revokeObjectURL(blobUrlMap.value[assetName])
       } catch (e) {}
-      delete blobUrlMap.value[assetName];
+      delete blobUrlMap.value[assetName]
     }
   }
 
   function dispose() {
     for (const url of Object.values(blobUrlMap.value)) {
       try {
-        URL.revokeObjectURL(url);
+        URL.revokeObjectURL(url)
       } catch (e) {}
     }
-    blobUrlMap.value = {};
-    loading.clear();
+    blobUrlMap.value = {}
+    loading.clear()
   }
 
   return {
     getThumbnailSrc,
     invalidate,
     dispose,
-  };
+  }
 }

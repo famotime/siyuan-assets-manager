@@ -6,8 +6,11 @@
  * 上次扫描之后的全部增删。快照损坏/缺失时静默回退全量扫描。
  */
 import type { PreExtractedBlockEntry } from './siyuan-db'
-import { blobToText, defaultStorage } from './storage'
-import { log, warn } from './logger'
+import { warn } from './logger'
+import {
+  blobToText,
+  defaultStorage,
+} from './storage'
 
 /** 快照落盘位置（工作空间内，随工作空间切换自动隔离） */
 export const CATALOG_SNAPSHOT_PATH = '/data/storage/petal/siyuan-assets-manager/cache/catalog-snapshot.json'
@@ -50,12 +53,12 @@ export function formatSiYuanTimestamp(ms: number): string {
   const d = new Date(ms)
   const p = (n: number) => String(n).padStart(2, '0')
   return (
-    String(d.getFullYear()) +
-    p(d.getMonth() + 1) +
-    p(d.getDate()) +
-    p(d.getHours()) +
-    p(d.getMinutes()) +
-    p(d.getSeconds())
+    String(d.getFullYear())
+    + p(d.getMonth() + 1)
+    + p(d.getDate())
+    + p(d.getHours())
+    + p(d.getMinutes())
+    + p(d.getSeconds())
   )
 }
 
@@ -118,7 +121,12 @@ function deserialize(data: any): CatalogSnapshot | null {
     watermark: typeof data.watermark === 'string' && data.watermark ? data.watermark : null,
     files: (data.files as Array<[string, number, number]>)
       .filter((t) => Array.isArray(t) && t[0])
-      .map((t) => ({ name: String(t[0]), size: Number(t[1]) || 0, updated: Number(t[2]) || 0, isDir: false })),
+      .map((t) => ({
+        name: String(t[0]),
+        size: Number(t[1]) || 0,
+        updated: Number(t[2]) || 0,
+        isDir: false,
+      })),
     entries,
   }
 }
@@ -139,7 +147,10 @@ export function overlaySnapshotFileStats(
     if (!asset || !asset.name) continue
     const prev = statsByName.get(asset.name)
     if (!prev) {
-      statsByName.set(asset.name, { size: asset.size || 0, updated: asset.updated || 0 })
+      statsByName.set(asset.name, {
+        size: asset.size || 0,
+        updated: asset.updated || 0,
+      })
     } else {
       if ((asset.size || 0) > prev.size) prev.size = asset.size || 0
       if (!prev.updated && asset.updated) prev.updated = asset.updated
@@ -175,7 +186,11 @@ export async function loadCatalogSnapshot(): Promise<CatalogSnapshot | null> {
     if (snapshot) {
       const statCache = await loadCatalogStatCache()
       if (statCache && statCache.size > 0) {
-        const stats = Array.from(statCache, ([name, s]) => ({ name, size: s.size, updated: s.updated }))
+        const stats = Array.from(statCache, ([name, s]) => ({
+          name,
+          size: s.size,
+          updated: s.updated,
+        }))
         snapshot.files = overlaySnapshotFileStats(snapshot.files, stats)
       }
     }
@@ -201,15 +216,6 @@ export async function saveCatalogSnapshot(snapshot: CatalogSnapshot): Promise<bo
   }
 }
 
-/** 删除快照（校验发现结构性不一致时的自愈手段） */
-export async function removeCatalogSnapshot(): Promise<void> {
-  try {
-    await defaultStorage.delete(CATALOG_SNAPSHOT_PATH).catch(() => {})
-  } catch (e) {
-    log('[catalog-snapshot] 删除快照失败（可忽略）')
-  }
-}
-
 // **************************************** stat 补全侧缓存 ****************************************
 
 interface SerializedStatCacheV1 {
@@ -230,7 +236,10 @@ export async function loadCatalogStatCache(): Promise<Map<string, { size: number
     const map = new Map<string, { size: number, updated: number }>()
     for (const tuple of data.stats) {
       if (!Array.isArray(tuple) || !tuple[0] || !(Number(tuple[1]) > 0)) continue
-      map.set(String(tuple[0]), { size: Number(tuple[1]), updated: Number(tuple[2]) || 0 })
+      map.set(String(tuple[0]), {
+        size: Number(tuple[1]),
+        updated: Number(tuple[2]) || 0,
+      })
     }
     return map.size > 0 ? map : null
   } catch {
@@ -247,7 +256,10 @@ export async function saveCatalogStatCache(
     for (const a of allAssets) {
       if (a && a.name && (a.size || 0) > 0) stats.push([a.name, a.size, a.updated || 0])
     }
-    const json = JSON.stringify({ v: 1, stats })
+    const json = JSON.stringify({
+      v: 1,
+      stats,
+    })
     await defaultStorage.write(CATALOG_STAT_CACHE_PATH, new Blob([json], { type: 'application/json' }))
     return true
   } catch (err) {

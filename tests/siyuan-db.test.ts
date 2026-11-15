@@ -1,4 +1,32 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest'
+
+import {
+  lsNotebooks,
+  readDir,
+  sql,
+} from '../src/api'
+import { invalidateCatalogCache } from '../src/utils/asset-catalog'
+import {
+  calculateTotalCleanup,
+  filterAssets,
+} from '../src/utils/asset-list'
+import {
+  attachReEditMetadata,
+  countReferencedDocs,
+  formatReadableDocPath,
+  getAllAssetsInfo,
+  getAssetInfoByName,
+  getNotebookMap,
+  getOrphanOriginals,
+  isCanvasRef,
+  isStandaloneDatabaseRef,
+} from '../src/utils/siyuan-db'
 
 vi.mock('../src/api', () => {
   const readDir = vi.fn()
@@ -12,25 +40,6 @@ vi.mock('../src/api', () => {
     lsNotebooks: vi.fn(),
   }
 })
-
-import {
-  readDir,
-  sql,
-  lsNotebooks,
-} from '../src/api'
-import {
-  getAllAssetsInfo,
-  getAssetInfoByName,
-  getNotebookMap,
-  attachReEditMetadata,
-  getOrphanOriginals,
-  formatReadableDocPath,
-  countReferencedDocs,
-  isCanvasRef,
-  isStandaloneDatabaseRef,
-} from '../src/utils/siyuan-db'
-import { filterAssets, calculateTotalCleanup } from '../src/utils/asset-list'
-import { invalidateCatalogCache } from '../src/utils/asset-catalog'
 
 const readDirMock = vi.mocked(readDir)
 const sqlMock = vi.mocked(sql)
@@ -165,7 +174,10 @@ describe('siyuan asset database helpers', () => {
 
   it('attaches reedit metadata to matching asset', () => {
     const map = new Map<string, any>()
-    map.set('annotated.png', { name: 'annotated.png', isReEditable: false })
+    map.set('annotated.png', {
+      name: 'annotated.png',
+      isReEditable: false,
+    })
 
     attachReEditMetadata(map, [
       {
@@ -175,7 +187,10 @@ describe('siyuan asset database helpers', () => {
           version: 1,
           originalStoragePath: 'storage/.../orig.png',
           renderedAssetName: 'annotated.png',
-          canvasSize: { width: 100, height: 100 },
+          canvasSize: {
+            width: 100,
+            height: 100,
+          },
           compressed: false,
           vectorData: { objects: [] },
           updatedAt: 1000,
@@ -192,12 +207,24 @@ describe('siyuan asset database helpers', () => {
   it('scans orphan originals', async () => {
     readDirMock.mockImplementation(async (path: string) => {
       if (path === '/data/assets') {
-        return [{ name: 'rend.png', size: 100, isDir: false }]
+        return [{
+          name: 'rend.png',
+          size: 100,
+          isDir: false,
+        }]
       }
       if (path.includes('originals')) {
         return [
-          { name: 'active.png', size: 100, isDir: false },
-          { name: 'orphan.png', size: 200, isDir: false },
+          {
+            name: 'active.png',
+            size: 100,
+            isDir: false,
+          },
+          {
+            name: 'orphan.png',
+            size: 200,
+            isDir: false,
+          },
         ]
       }
       return []
@@ -222,7 +249,11 @@ describe('siyuan asset database helpers', () => {
       ]
     })
 
-    const { orphans, totalCount, totalSize } = await getOrphanOriginals()
+    const {
+      orphans,
+      totalCount,
+      totalSize,
+    } = await getOrphanOriginals()
     expect(totalCount).toBe(1)
     expect(totalSize).toBe(200)
     expect(orphans[0].name).toBe('orphan.png')
@@ -238,8 +269,14 @@ describe('siyuan asset database helpers', () => {
   it('builds notebook map from lsNotebooks and fallback to window.siyuan.notebooks', async () => {
     lsNotebooksMock.mockResolvedValue({
       notebooks: [
-        { id: 'box-1', name: '工作笔记' },
-        { id: 'box-2', name: '生活随笔' },
+        {
+          id: 'box-1',
+          name: '工作笔记',
+        },
+        {
+          id: 'box-2',
+          name: '生活随笔',
+        },
       ],
     } as any)
 
@@ -251,7 +288,10 @@ describe('siyuan asset database helpers', () => {
     lsNotebooksMock.mockRejectedValue(new Error('network error'))
     vi.stubGlobal('window', {
       siyuan: {
-        notebooks: [{ id: 'box-fallback', name: '备用笔记本' }],
+        notebooks: [{
+          id: 'box-fallback',
+          name: '备用笔记本',
+        }],
       },
     })
 
@@ -261,7 +301,10 @@ describe('siyuan asset database helpers', () => {
 
   it('builds single asset info by exact parsed references with hpath and readablePath', async () => {
     lsNotebooksMock.mockResolvedValue({
-      notebooks: [{ id: 'box-1', name: '我的笔记本' }],
+      notebooks: [{
+        id: 'box-1',
+        name: '我的笔记本',
+      }],
     } as any)
 
     sqlMock.mockResolvedValue([
@@ -310,12 +353,27 @@ describe('siyuan asset database helpers', () => {
   it('aggregates original images into getAllAssetsInfo and links references', async () => {
     readDirMock.mockImplementation(async (path: string) => {
       if (path === '/data/assets') {
-        return [{ name: 'annotated.png', size: 500, updated: 1, isDir: false }]
+        return [{
+          name: 'annotated.png',
+          size: 500,
+          updated: 1,
+          isDir: false,
+        }]
       }
       if (path.includes('originals')) {
         return [
-          { name: '100_orig.png', size: 1000, updated: 2, isDir: false },
-          { name: 'orphan_orig.png', size: 800, updated: 3, isDir: false },
+          {
+            name: '100_orig.png',
+            size: 1000,
+            updated: 2,
+            isDir: false,
+          },
+          {
+            name: 'orphan_orig.png',
+            size: 800,
+            updated: 3,
+            isDir: false,
+          },
         ]
       }
       return []
@@ -375,7 +433,12 @@ describe('siyuan asset database helpers', () => {
   it('queries original asset info directly by name in getAssetInfoByName', async () => {
     readDirMock.mockImplementation(async (path: string) => {
       if (path.includes('originals')) {
-        return [{ name: 'my_orig.png', size: 1234, updated: 10, isDir: false }]
+        return [{
+          name: 'my_orig.png',
+          size: 1234,
+          updated: 10,
+          isDir: false,
+        }]
       }
       return []
     })
@@ -409,7 +472,12 @@ describe('siyuan asset database helpers', () => {
         return [] // 渲染图片已被删除
       }
       if (path.includes('originals')) {
-        return [{ name: 'my_orig.png', size: 1000, updated: 1, isDir: false }]
+        return [{
+          name: 'my_orig.png',
+          size: 1000,
+          updated: 1,
+          isDir: false,
+        }]
       }
       return []
     })
@@ -430,7 +498,7 @@ describe('siyuan asset database helpers', () => {
 
     const allAssets = await getAllAssetsInfo()
     expect(allAssets).toHaveLength(1)
-    
+
     const originalAsset = allAssets[0]
     expect(originalAsset.name).toBe('my_orig.png')
     expect(originalAsset.isOriginal).toBe(true)
@@ -440,7 +508,10 @@ describe('siyuan asset database helpers', () => {
     expect(originalAsset.references).toHaveLength(0)
 
     // 孤立底图扫描也能正确识别出该底图为孤立底图
-    const { orphans, totalCount } = await getOrphanOriginals()
+    const {
+      orphans,
+      totalCount,
+    } = await getOrphanOriginals()
     expect(totalCount).toBe(1)
     expect(orphans[0].name).toBe('my_orig.png')
   })
@@ -448,10 +519,20 @@ describe('siyuan asset database helpers', () => {
   it('keeps original image as active (not orphan, not in unreferenced, not in cleanup) when edited image has document references', async () => {
     readDirMock.mockImplementation(async (path: string) => {
       if (path === '/data/assets') {
-        return [{ name: 'annotated_2.png', size: 500, updated: 1, isDir: false }]
+        return [{
+          name: 'annotated_2.png',
+          size: 500,
+          updated: 1,
+          isDir: false,
+        }]
       }
       if (path.includes('originals')) {
-        return [{ name: 'my_orig_2.png', size: 1200, updated: 2, isDir: false }]
+        return [{
+          name: 'my_orig_2.png',
+          size: 1200,
+          updated: 2,
+          isDir: false,
+        }]
       }
       return []
     })
@@ -499,7 +580,10 @@ describe('siyuan asset database helpers', () => {
     expect(origAsset?.references.map((r) => r.id)).toEqual(['b-content-1', 'b-content-2'])
 
     // 2. 验证 getOrphanOriginals 判定其为活跃文件（非孤立）
-    const { orphans, totalCount } = await getOrphanOriginals()
+    const {
+      orphans,
+      totalCount,
+    } = await getOrphanOriginals()
     expect(totalCount).toBe(0)
     expect(orphans).toHaveLength(0)
 
@@ -524,10 +608,20 @@ describe('siyuan asset database helpers', () => {
   it('identifies original image as orphan when edited image has 0 document references', async () => {
     readDirMock.mockImplementation(async (path: string) => {
       if (path === '/data/assets') {
-        return [{ name: 'unreferenced_edit.png', size: 500, updated: 1, isDir: false }]
+        return [{
+          name: 'unreferenced_edit.png',
+          size: 500,
+          updated: 1,
+          isDir: false,
+        }]
       }
       if (path.includes('originals')) {
-        return [{ name: 'orphan_orig.png', size: 1200, updated: 2, isDir: false }]
+        return [{
+          name: 'orphan_orig.png',
+          size: 1200,
+          updated: 2,
+          isDir: false,
+        }]
       }
       return []
     })
@@ -552,7 +646,10 @@ describe('siyuan asset database helpers', () => {
     expect(origAsset?.docCount).toBe(0)
 
     // 孤立底图扫描应识别为孤立
-    const { orphans, totalCount } = await getOrphanOriginals()
+    const {
+      orphans,
+      totalCount,
+    } = await getOrphanOriginals()
     expect(totalCount).toBe(1)
     expect(orphans[0].name).toBe('orphan_orig.png')
 
@@ -573,8 +670,18 @@ describe('siyuan asset database helpers', () => {
     readDirMock.mockImplementation(async (path: string) => {
       if (path === '/data/assets') {
         return [
-          { name: 'movie.mp4', size: 900, updated: 1, isDir: false },
-          { name: 'song.mp3', size: 400, updated: 1, isDir: false },
+          {
+            name: 'movie.mp4',
+            size: 900,
+            updated: 1,
+            isDir: false,
+          },
+          {
+            name: 'song.mp3',
+            size: 400,
+            updated: 1,
+            isDir: false,
+          },
         ]
       }
       return []
@@ -611,7 +718,12 @@ describe('siyuan asset database helpers', () => {
   it('does not treat an inline-referenced asset as an orphan that cleanup would delete', async () => {
     readDirMock.mockImplementation(async (path: string) => {
       if (path === '/data/assets') {
-        return [{ name: 'inline.png', size: 300, updated: 1, isDir: false }]
+        return [{
+          name: 'inline.png',
+          size: 300,
+          updated: 1,
+          isDir: false,
+        }]
       }
       return []
     })
@@ -639,7 +751,10 @@ describe('siyuan asset database helpers', () => {
     expect(asset?.refCount).toBe(1)
 
     // 关键：不能被「未引用」筛选命中，否则一键清理会直接删掉仍在使用的图片
-    const unreferenced = filterAssets(allAssets, { searchQuery: '', filterType: 'unreferenced' })
+    const unreferenced = filterAssets(allAssets, {
+      searchQuery: '',
+      filterType: 'unreferenced',
+    })
     expect(unreferenced.some((a) => a.name === 'inline.png')).toBe(false)
 
     const cleanupSummary = calculateTotalCleanup(allAssets)
@@ -649,8 +764,24 @@ describe('siyuan asset database helpers', () => {
 
   it('extracts asset references from block ial attributes such as document title-img or icon', async () => {
     const assetsMap = new Map([
-      ['cover.png', { name: 'cover.png', size: 100, updated: 1, isDir: false, references: [], refCount: 0, docCount: 0 }],
-      ['icon.png', { name: 'icon.png', size: 50, updated: 1, isDir: false, references: [], refCount: 0, docCount: 0 }],
+      ['cover.png', {
+        name: 'cover.png',
+        size: 100,
+        updated: 1,
+        isDir: false,
+        references: [],
+        refCount: 0,
+        docCount: 0,
+      }],
+      ['icon.png', {
+        name: 'icon.png',
+        size: 50,
+        updated: 1,
+        isDir: false,
+        references: [],
+        refCount: 0,
+        docCount: 0,
+      }],
     ])
 
     const blocks = [
@@ -696,7 +827,7 @@ describe('siyuan asset database helpers', () => {
             },
           ],
         ],
-      ])
+      ]),
     )
 
     const info = await getAssetInfoByName('db_pic.png')
@@ -734,12 +865,30 @@ describe('siyuan asset database helpers', () => {
   })
 
   it('protects and links all directory subtree assets when a block references a directory link dest', async () => {
-    const { createAssetInfoMap, attachBlockReferences } = await import('../src/utils/siyuan-db')
+    const {
+      createAssetInfoMap,
+      attachBlockReferences,
+    } = await import('../src/utils/siyuan-db')
 
     const files = [
-      { name: 'widget/index.html', size: 100, updated: 1, isDir: false },
-      { name: 'widget/style.css', size: 200, updated: 1, isDir: false },
-      { name: 'standalone.png', size: 300, updated: 1, isDir: false },
+      {
+        name: 'widget/index.html',
+        size: 100,
+        updated: 1,
+        isDir: false,
+      },
+      {
+        name: 'widget/style.css',
+        size: 200,
+        updated: 1,
+        isDir: false,
+      },
+      {
+        name: 'standalone.png',
+        size: 300,
+        updated: 1,
+        isDir: false,
+      },
     ]
     const assetsMap = createAssetInfoMap(files)
 
@@ -771,11 +920,24 @@ describe('siyuan asset database helpers', () => {
   })
 
   it('correctly associates prefixed and parent relative path references in attachBlockReferences', async () => {
-    const { createAssetInfoMap, attachBlockReferences } = await import('../src/utils/siyuan-db')
+    const {
+      createAssetInfoMap,
+      attachBlockReferences,
+    } = await import('../src/utils/siyuan-db')
 
     const files = [
-      { name: 'deep_chart.png', size: 100, updated: 1, isDir: false },
-      { name: 'root_banner.png', size: 200, updated: 1, isDir: false },
+      {
+        name: 'deep_chart.png',
+        size: 100,
+        updated: 1,
+        isDir: false,
+      },
+      {
+        name: 'root_banner.png',
+        size: 200,
+        updated: 1,
+        isDir: false,
+      },
     ]
     const assetsMap = createAssetInfoMap(files)
 

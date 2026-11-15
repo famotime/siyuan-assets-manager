@@ -13,7 +13,11 @@
     @mouseleave="$emit('mouseleave')"
   >
     <!-- 图片预览 -->
-    <img v-if="previewType === 'image'" :src="previewUrl" :alt="t('preview.imageAlt')" />
+    <img
+      v-if="previewType === 'image'"
+      :src="previewUrl"
+      :alt="t('preview.imageAlt')"
+    />
 
     <!-- 视频预览 (带半透明悬浮控制栏与居中播放指示) -->
     <div
@@ -36,32 +40,55 @@
       ></video>
 
       <!-- 暂停时居中半透明微质感播放图标 -->
-      <div v-if="!isVideoPlaying" class="video-center-play-badge" :title="t('preview.clickToPlay')">
-        <Play :size="28" class="play-icon-offset" />
+      <div
+        v-if="!isVideoPlaying"
+        class="video-center-play-badge"
+        :title="t('preview.clickToPlay')"
+      >
+        <Play
+          :size="28"
+          class="play-icon-offset"
+        />
       </div>
 
       <!-- 底部平滑渐显的半透明控制条 -->
-      <div class="video-controls-overlay" @click.stop>
+      <div
+        class="video-controls-overlay"
+        @click.stop
+      >
         <!-- 播放/暂停按钮 -->
         <button
           class="video-ctrl-btn play-pause-btn"
           :class="{ 'is-playing': isVideoPlaying }"
-          @click.stop="toggleVideoPlay"
           :title="isVideoPlaying ? t('preview.pause') : t('preview.play')"
+          @click.stop="toggleVideoPlay"
         >
-          <Pause v-if="isVideoPlaying" :size="14" />
-          <Play v-else :size="14" class="play-icon-offset" />
+          <Pause
+            v-if="isVideoPlaying"
+            :size="14"
+          />
+          <Play
+            v-else
+            :size="14"
+            class="play-icon-offset"
+          />
         </button>
 
         <!-- 进度条区域 (支持点击与拖拽快进) -->
         <div
-          class="video-progress-container"
           ref="videoProgressBarEl"
+          class="video-progress-container"
           @mousedown.stop="handleProgressMouseDown"
         >
           <div class="video-progress-track">
-            <div class="video-progress-fill" :style="{ width: videoProgressPercent + '%' }"></div>
-            <div class="video-progress-thumb" :style="{ left: videoProgressPercent + '%' }"></div>
+            <div
+              class="video-progress-fill"
+              :style="{ width: `${videoProgressPercent}%` }"
+            ></div>
+            <div
+              class="video-progress-thumb"
+              :style="{ left: `${videoProgressPercent}%` }"
+            ></div>
           </div>
         </div>
 
@@ -74,63 +101,97 @@
         <button
           class="video-ctrl-btn mute-btn"
           :class="{ 'is-muted': videoMuted }"
-          @click.stop="toggleVideoMute"
           :title="videoMuted ? t('preview.unmute') : t('preview.mute')"
+          @click.stop="toggleVideoMute"
         >
-          <VolumeX v-if="videoMuted" :size="14" />
-          <Volume2 v-else :size="14" />
+          <VolumeX
+            v-if="videoMuted"
+            :size="14"
+          />
+          <Volume2
+            v-else
+            :size="14"
+          />
         </button>
       </div>
     </div>
 
     <!-- 音频预览卡片 -->
-    <div v-else-if="previewType === 'audio'" class="audio-preview-card">
+    <div
+      v-else-if="previewType === 'audio'"
+      class="audio-preview-card"
+    >
       <div class="audio-card-header">
         <!-- 播放/暂停控制大按钮 -->
         <button
           class="audio-play-btn"
           :class="{ 'is-playing': isAudioPlaying }"
-          @click.stop="toggleAudioPlay"
           :title="isAudioPlaying ? t('preview.pausePreview') : t('preview.playPreview')"
+          @click.stop="toggleAudioPlay"
         >
-          <Pause v-if="isAudioPlaying" :size="16" />
-          <Play v-else :size="16" class="play-icon-offset" />
+          <Pause
+            v-if="isAudioPlaying"
+            :size="16"
+          />
+          <Play
+            v-else
+            :size="16"
+            class="play-icon-offset"
+          />
         </button>
 
         <div class="audio-info">
-          <div class="audio-title" :title="previewAsset?.name">
+          <div
+            class="audio-title"
+            :title="previewAsset?.name"
+          >
             {{ previewAsset ? splitFileName(previewAsset.name).name : '' }}
           </div>
           <div class="audio-meta">
             <span class="audio-timer">{{ formatMediaTime(audioCurrentTime) }} / {{ formatMediaTime(audioDuration) }}</span>
-            <span v-if="audioMuted" class="audio-muted-badge">{{ t('preview.muted') }}</span>
+            <span
+              v-if="audioMuted"
+              class="audio-muted-badge"
+            >{{ t('preview.muted') }}</span>
             <span
               v-else-if="audioBlocked && !isAudioPlaying"
               class="audio-hint-badge"
-              @click.stop="toggleAudioPlay"
               :title="t('preview.browserPolicyHint')"
+              @click.stop="toggleAudioPlay"
             >{{ t('preview.clickToPlay') }}</span>
-            <span v-else-if="audioLoadError" class="audio-error-badge">{{ t('preview.loadFailed') }}</span>
+            <span
+              v-else-if="audioLoadError"
+              class="audio-error-badge"
+            >{{ t('preview.loadFailed') }}</span>
           </div>
         </div>
 
         <button
           class="audio-mute-btn"
           :class="{ 'is-muted': audioMuted }"
-          @click.stop="toggleAudioMute"
           :title="audioMuted ? t('preview.unmute') : t('preview.mute')"
+          @click.stop="toggleAudioMute"
         >
-          <VolumeX v-if="audioMuted" :size="16" />
-          <Volume2 v-else :size="16" />
+          <VolumeX
+            v-if="audioMuted"
+            :size="16"
+          />
+          <Volume2
+            v-else
+            :size="16"
+          />
         </button>
       </div>
 
       <!-- 动态声波效果条 (仅在实际播放且未静音时律动) -->
       <div
         class="audio-waveform-bars"
-        :class="{ 'is-playing': isAudioPlaying, 'is-muted': audioMuted }"
-        @click.stop="toggleAudioPlay"
+        :class="{
+          'is-playing': isAudioPlaying,
+          'is-muted': audioMuted,
+        }"
         :title="isAudioPlaying ? t('preview.clickToPause') : t('preview.clickToPlayPreview')"
+        @click.stop="toggleAudioPlay"
       >
         <span class="bar bar-1"></span>
         <span class="bar bar-2"></span>
@@ -160,216 +221,226 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onUnmounted, watch } from 'vue';
-import { Volume2, VolumeX, Play, Pause } from 'lucide-vue-next';
-import { splitFileName } from '../utils/asset-list';
-import { t } from '../i18n';
+import {
+  Pause,
+  Play,
+  Volume2,
+  VolumeX,
+} from 'lucide-vue-next'
+import {
+  computed,
+  onUnmounted,
+  ref,
+  watch,
+} from 'vue'
+import { t } from '../i18n'
+import { splitFileName } from '../utils/asset-list'
 
 const props = defineProps<{
-  previewUrl: string;
-  previewType: 'image' | 'video' | 'audio' | null;
-  previewAsset?: { name: string } | null;
-  previewStyle?: Record<string, string>;
-}>();
+  previewUrl: string
+  previewType: 'image' | 'video' | 'audio' | null
+  previewAsset?: { name: string } | null
+  previewStyle?: Record<string, string>
+}>()
 
 defineEmits<{
-  (e: 'mouseenter'): void;
-  (e: 'mouseleave'): void;
-}>();
+  (e: 'mouseenter'): void
+  (e: 'mouseleave'): void
+}>()
 
 // 视频播放控制状态 (每次打开/切换视频始终默认静音，防止惊扰用户)
-const videoPreviewEl = ref<HTMLVideoElement | null>(null);
-const videoProgressBarEl = ref<HTMLDivElement | null>(null);
-const videoMuted = ref(true);
-const isVideoPlaying = ref(true);
-const videoCurrentTime = ref(0);
-const videoDuration = ref(0);
-const videoLoadError = ref(false);
-let isDraggingVideoProgress = false;
+const videoPreviewEl = ref<HTMLVideoElement | null>(null)
+const videoProgressBarEl = ref<HTMLDivElement | null>(null)
+const videoMuted = ref(true)
+const isVideoPlaying = ref(true)
+const videoCurrentTime = ref(0)
+const videoDuration = ref(0)
+const videoLoadError = ref(false)
+let isDraggingVideoProgress = false
 
 const videoProgressPercent = computed(() => {
-  if (!videoDuration.value || videoDuration.value <= 0) return 0;
-  return Math.min(100, Math.max(0, (videoCurrentTime.value / videoDuration.value) * 100));
-});
+  if (!videoDuration.value || videoDuration.value <= 0) return 0
+  return Math.min(100, Math.max(0, (videoCurrentTime.value / videoDuration.value) * 100))
+})
 
 function toggleVideoMute() {
-  videoMuted.value = !videoMuted.value;
+  videoMuted.value = !videoMuted.value
   if (videoPreviewEl.value) {
-    videoPreviewEl.value.muted = videoMuted.value;
+    videoPreviewEl.value.muted = videoMuted.value
   }
 }
 
 function toggleVideoPlay() {
-  if (!videoPreviewEl.value) return;
+  if (!videoPreviewEl.value) return
   if (isVideoPlaying.value) {
-    videoPreviewEl.value.pause();
-    isVideoPlaying.value = false;
+    videoPreviewEl.value.pause()
+    isVideoPlaying.value = false
   } else {
-    const playPromise = videoPreviewEl.value.play();
+    const playPromise = videoPreviewEl.value.play()
     if (playPromise !== undefined) {
       playPromise
         .then(() => {
-          isVideoPlaying.value = true;
+          isVideoPlaying.value = true
         })
         .catch((err) => {
-          console.warn('[AssetMediaPreview] Video play failed:', err);
-          isVideoPlaying.value = false;
-        });
+          console.warn('[AssetMediaPreview] Video play failed:', err)
+          isVideoPlaying.value = false
+        })
     } else {
-      isVideoPlaying.value = true;
+      isVideoPlaying.value = true
     }
   }
 }
 
 function handleVideoLoadedMetadata() {
   if (videoPreviewEl.value) {
-    videoDuration.value = videoPreviewEl.value.duration || 0;
-    videoPreviewEl.value.muted = videoMuted.value;
-    const playPromise = videoPreviewEl.value.play();
+    videoDuration.value = videoPreviewEl.value.duration || 0
+    videoPreviewEl.value.muted = videoMuted.value
+    const playPromise = videoPreviewEl.value.play()
     if (playPromise !== undefined) {
       playPromise
         .then(() => {
-          isVideoPlaying.value = true;
+          isVideoPlaying.value = true
         })
         .catch((err) => {
-          console.warn('[AssetMediaPreview] Video autoplay blocked or failed:', err);
-          isVideoPlaying.value = false;
-        });
+          console.warn('[AssetMediaPreview] Video autoplay blocked or failed:', err)
+          isVideoPlaying.value = false
+        })
     }
   }
 }
 
 function handleVideoTimeUpdate() {
   if (videoPreviewEl.value && !isDraggingVideoProgress) {
-    videoCurrentTime.value = videoPreviewEl.value.currentTime;
+    videoCurrentTime.value = videoPreviewEl.value.currentTime
     if (!videoDuration.value && videoPreviewEl.value.duration) {
-      videoDuration.value = videoPreviewEl.value.duration;
+      videoDuration.value = videoPreviewEl.value.duration
     }
   }
 }
 
 function handleVideoError(e: Event) {
-  console.warn('[AssetMediaPreview] Video loading error:', e);
-  videoLoadError.value = true;
-  isVideoPlaying.value = false;
+  console.warn('[AssetMediaPreview] Video loading error:', e)
+  videoLoadError.value = true
+  isVideoPlaying.value = false
 }
 
 function seekVideoByEvent(e: MouseEvent) {
-  if (!videoProgressBarEl.value || !videoPreviewEl.value || !videoDuration.value) return;
-  const rect = videoProgressBarEl.value.getBoundingClientRect();
-  if (rect.width <= 0) return;
-  const offsetX = Math.max(0, Math.min(rect.width, e.clientX - rect.left));
-  const targetTime = (offsetX / rect.width) * videoDuration.value;
-  videoPreviewEl.value.currentTime = targetTime;
-  videoCurrentTime.value = targetTime;
+  if (!videoProgressBarEl.value || !videoPreviewEl.value || !videoDuration.value) return
+  const rect = videoProgressBarEl.value.getBoundingClientRect()
+  if (rect.width <= 0) return
+  const offsetX = Math.max(0, Math.min(rect.width, e.clientX - rect.left))
+  const targetTime = (offsetX / rect.width) * videoDuration.value
+  videoPreviewEl.value.currentTime = targetTime
+  videoCurrentTime.value = targetTime
 }
 
 function handleProgressMouseMove(e: MouseEvent) {
-  if (!isDraggingVideoProgress) return;
-  seekVideoByEvent(e);
+  if (!isDraggingVideoProgress) return
+  seekVideoByEvent(e)
 }
 
 function handleProgressMouseUp() {
   if (isDraggingVideoProgress) {
-    isDraggingVideoProgress = false;
-    window.removeEventListener('mousemove', handleProgressMouseMove);
-    window.removeEventListener('mouseup', handleProgressMouseUp);
+    isDraggingVideoProgress = false
+    window.removeEventListener('mousemove', handleProgressMouseMove)
+    window.removeEventListener('mouseup', handleProgressMouseUp)
   }
 }
 
 function handleProgressMouseDown(e: MouseEvent) {
-  if (!videoDuration.value) return;
-  isDraggingVideoProgress = true;
-  seekVideoByEvent(e);
-  window.addEventListener('mousemove', handleProgressMouseMove);
-  window.addEventListener('mouseup', handleProgressMouseUp);
+  if (!videoDuration.value) return
+  isDraggingVideoProgress = true
+  seekVideoByEvent(e)
+  window.addEventListener('mousemove', handleProgressMouseMove)
+  window.addEventListener('mouseup', handleProgressMouseUp)
 }
 
 // 音频试听静音状态 (全局记忆持久化)
-const AUDIO_MUTED_STORAGE_KEY = 'siyuan-assets-manager-audio-preview-muted';
-const audioMuted = ref(typeof localStorage !== 'undefined' && localStorage.getItem(AUDIO_MUTED_STORAGE_KEY) === 'true');
+const AUDIO_MUTED_STORAGE_KEY = 'siyuan-assets-manager-audio-preview-muted'
+const audioMuted = ref(typeof localStorage !== 'undefined' && localStorage.getItem(AUDIO_MUTED_STORAGE_KEY) === 'true')
 
 function toggleAudioMute() {
-  audioMuted.value = !audioMuted.value;
+  audioMuted.value = !audioMuted.value
   try {
     if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(AUDIO_MUTED_STORAGE_KEY, String(audioMuted.value));
+      localStorage.setItem(AUDIO_MUTED_STORAGE_KEY, String(audioMuted.value))
     }
   } catch (e) {}
   if (audioPreviewEl.value) {
-    audioPreviewEl.value.muted = audioMuted.value;
+    audioPreviewEl.value.muted = audioMuted.value
   }
 }
 
-const audioPreviewEl = ref<HTMLAudioElement | null>(null);
-const audioCurrentTime = ref(0);
-const audioDuration = ref(0);
-const isAudioPlaying = ref(false);
-const audioBlocked = ref(false);
-const audioLoadError = ref(false);
+const audioPreviewEl = ref<HTMLAudioElement | null>(null)
+const audioCurrentTime = ref(0)
+const audioDuration = ref(0)
+const isAudioPlaying = ref(false)
+const audioBlocked = ref(false)
+const audioLoadError = ref(false)
 
 async function startAudioPlayback() {
-  if (!audioPreviewEl.value) return;
-  const el = audioPreviewEl.value;
-  el.volume = 0.6;
-  el.muted = audioMuted.value;
+  if (!audioPreviewEl.value) return
+  const el = audioPreviewEl.value
+  el.volume = 0.6
+  el.muted = audioMuted.value
   try {
-    await el.play();
-    isAudioPlaying.value = true;
-    audioBlocked.value = false;
-    audioLoadError.value = false;
+    await el.play()
+    isAudioPlaying.value = true
+    audioBlocked.value = false
+    audioLoadError.value = false
   } catch (err) {
-    console.warn('[AssetMediaPreview] Audio play failed or blocked:', err);
-    isAudioPlaying.value = false;
-    audioBlocked.value = true;
+    console.warn('[AssetMediaPreview] Audio play failed or blocked:', err)
+    isAudioPlaying.value = false
+    audioBlocked.value = true
   }
 }
 
 function toggleAudioPlay() {
-  if (!audioPreviewEl.value) return;
+  if (!audioPreviewEl.value) return
   if (isAudioPlaying.value) {
-    audioPreviewEl.value.pause();
-    isAudioPlaying.value = false;
+    audioPreviewEl.value.pause()
+    isAudioPlaying.value = false
   } else {
-    startAudioPlayback();
+    startAudioPlayback()
   }
 }
 
 function handleAudioLoadedMetadata() {
   if (audioPreviewEl.value) {
-    audioDuration.value = audioPreviewEl.value.duration || 0;
-    audioPreviewEl.value.volume = 0.6;
-    audioPreviewEl.value.muted = audioMuted.value;
-    startAudioPlayback();
+    audioDuration.value = audioPreviewEl.value.duration || 0
+    audioPreviewEl.value.volume = 0.6
+    audioPreviewEl.value.muted = audioMuted.value
+    startAudioPlayback()
   }
 }
 
 function handleAudioCanPlay() {
   if (!isAudioPlaying.value && !audioBlocked.value) {
-    startAudioPlayback();
+    startAudioPlayback()
   }
 }
 
 function handleAudioError(e: Event) {
-  console.warn('[AssetMediaPreview] Audio loading error:', e);
-  audioLoadError.value = true;
-  isAudioPlaying.value = false;
+  console.warn('[AssetMediaPreview] Audio loading error:', e)
+  audioLoadError.value = true
+  isAudioPlaying.value = false
 }
 
 function handleAudioTimeUpdate() {
   if (audioPreviewEl.value) {
-    audioCurrentTime.value = audioPreviewEl.value.currentTime;
+    audioCurrentTime.value = audioPreviewEl.value.currentTime
     if (!audioDuration.value && audioPreviewEl.value.duration) {
-      audioDuration.value = audioPreviewEl.value.duration;
+      audioDuration.value = audioPreviewEl.value.duration
     }
   }
 }
 
 function formatMediaTime(seconds: number): string {
-  if (!seconds || isNaN(seconds) || seconds < 0) return '00:00';
-  const m = Math.floor(seconds / 60);
-  const s = Math.floor(seconds % 60);
-  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  if (!seconds || Number.isNaN(seconds) || seconds < 0) return '00:00'
+  const m = Math.floor(seconds / 60)
+  const s = Math.floor(seconds % 60)
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
 }
 
 // 监听 url 变动，复位状态
@@ -377,36 +448,36 @@ watch(
   () => props.previewUrl,
   (newVal) => {
     if (newVal && props.previewType === 'video') {
-      videoMuted.value = true;
-      isVideoPlaying.value = true;
-      videoCurrentTime.value = 0;
-      videoDuration.value = 0;
-      videoLoadError.value = false;
+      videoMuted.value = true
+      isVideoPlaying.value = true
+      videoCurrentTime.value = 0
+      videoDuration.value = 0
+      videoLoadError.value = false
     }
-  }
-);
+  },
+)
 
 onUnmounted(() => {
   if (videoPreviewEl.value) {
     try {
-      videoPreviewEl.value.pause();
-      videoPreviewEl.value.removeAttribute('src');
-      videoPreviewEl.value.load();
+      videoPreviewEl.value.pause()
+      videoPreviewEl.value.removeAttribute('src')
+      videoPreviewEl.value.load()
     } catch (e) {}
   }
   if (audioPreviewEl.value) {
     try {
-      audioPreviewEl.value.pause();
-      audioPreviewEl.value.removeAttribute('src');
-      audioPreviewEl.value.load();
+      audioPreviewEl.value.pause()
+      audioPreviewEl.value.removeAttribute('src')
+      audioPreviewEl.value.load()
     } catch (e) {}
   }
   if (isDraggingVideoProgress) {
-    isDraggingVideoProgress = false;
-    window.removeEventListener('mousemove', handleProgressMouseMove);
-    window.removeEventListener('mouseup', handleProgressMouseUp);
+    isDraggingVideoProgress = false
+    window.removeEventListener('mousemove', handleProgressMouseMove)
+    window.removeEventListener('mouseup', handleProgressMouseUp)
   }
-});
+})
 </script>
 
 <style scoped lang="scss">

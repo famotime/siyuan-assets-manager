@@ -1,65 +1,130 @@
 <template>
-  <div v-if="visible" class="am-dialog-overlay" style="z-index: 1000;">
-    <div class="am-dialog image-editor-dialog-content" :style="{ width: dialogWidth, height: dialogHeight }">
+  <div
+    v-if="visible"
+    class="am-dialog-overlay"
+    style="z-index: 1000;"
+  >
+    <div
+      class="am-dialog image-editor-dialog-content"
+      :style="{
+        width: dialogWidth,
+        height: dialogHeight,
+      }"
+    >
       <div class="am-dialog__header">
         <div style="display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; margin-right: 12px;">
-          <h3 class="editor-header-title" :title="t('editor.editImageTitle', { name: assetName })">{{ t('editor.editImageTitle', { name: assetName }) }}</h3>
-          <span v-if="isReEditMode" class="reedit-badge b3-tooltips b3-tooltips__s" :aria-label="t('editor.reeditBadgeAria')">{{ t('editor.reeditBadge') }}</span>
+          <h3
+            class="editor-header-title"
+            :title="t('editor.editImageTitle', { name: assetName })"
+          >
+            {{ t('editor.editImageTitle', { name: assetName }) }}
+          </h3>
+          <span
+            v-if="isReEditMode"
+            class="reedit-badge b3-tooltips b3-tooltips__s"
+            :aria-label="t('editor.reeditBadgeAria')"
+          >{{ t('editor.reeditBadge') }}</span>
         </div>
-        <div class="header-actions" style="display: flex; align-items: center; gap: 8px; flex-shrink: 0;">
-          <button 
-            v-if="isReEditMode" 
-            class="am-btn am-btn--icon am-btn--icon-danger b3-tooltips b3-tooltips__sw" 
-            @click="handleResetOriginal" 
+        <div
+          class="header-actions"
+          style="display: flex; align-items: center; gap: 8px; flex-shrink: 0;"
+        >
+          <button
+            v-if="isReEditMode"
+            class="am-btn am-btn--icon am-btn--icon-danger b3-tooltips b3-tooltips__sw"
             :aria-label="t('editor.resetOriginalAria')"
+            @click="handleResetOriginal"
           >
-            <RotateCcw :size="16" style="fill: none !important;" />
+            <RotateCcw
+              :size="16"
+              style="fill: none !important;"
+            />
           </button>
-          <button 
-            v-if="isReEditMode" 
-            class="am-btn am-btn--icon am-btn--icon-danger b3-tooltips b3-tooltips__sw" 
-            @click="handleFlattenLayers" 
+          <button
+            v-if="isReEditMode"
+            class="am-btn am-btn--icon am-btn--icon-danger b3-tooltips b3-tooltips__sw"
             :aria-label="t('editor.flattenLayersAria')"
+            @click="handleFlattenLayers"
           >
-            <Layers :size="16" style="fill: none !important;" />
+            <Layers
+              :size="16"
+              style="fill: none !important;"
+            />
           </button>
-          <button class="am-dialog__close b3-tooltips b3-tooltips__sw" @click="close" :aria-label="t('editor.closeWindowEsc')">
-            <svg width="20" height="20" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none" style="fill: none !important;">
-              <line x1="18" y1="6" x2="6" y2="18"/>
-              <line x1="6" y1="6" x2="18" y2="18"/>
+          <button
+            class="am-dialog__close b3-tooltips b3-tooltips__sw"
+            :aria-label="t('editor.closeWindowEsc')"
+            @click="close"
+          >
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              stroke="currentColor"
+              stroke-width="2"
+              fill="none"
+              style="fill: none !important;"
+            >
+              <line
+                x1="18"
+                y1="6"
+                x2="6"
+                y2="18"
+              />
+              <line
+                x1="6"
+                y1="6"
+                x2="18"
+                y2="18"
+              />
             </svg>
           </button>
         </div>
       </div>
-      <div class="am-dialog__body" style="position: relative; background: #1f1f23; padding: 16px; display: flex;">
-        <div ref="tuiEditorContainer" style="width: 100%; height: 100%;"></div>
+      <div
+        class="am-dialog__body"
+        style="position: relative; background: #1f1f23; padding: 16px; display: flex;"
+      >
+        <div
+          ref="tuiEditorContainer"
+          style="width: 100%; height: 100%;"
+        ></div>
       </div>
       <div class="am-dialog__footer">
-        <button 
-          class="am-btn am-btn--outline b3-tooltips b3-tooltips__n" 
-          @click="downloadLocal" 
-          style="margin-right: 8px; display: inline-flex; align-items: center; gap: 4px;" 
+        <button
+          class="am-btn am-btn--outline b3-tooltips b3-tooltips__n"
+          style="margin-right: 8px; display: inline-flex; align-items: center; gap: 4px;"
           :aria-label="t('editor.saveAsLocalAria')"
+          @click="downloadLocal"
         >
-          <Download :size="14" style="fill: none !important;" />
+          <Download
+            :size="14"
+            style="fill: none !important;"
+          />
           <span>{{ t('editor.saveAs') }}</span>
         </button>
-        <button 
-          class="am-btn am-btn--ghost b3-tooltips b3-tooltips__n" 
-          @click="close" 
+        <button
+          class="am-btn am-btn--ghost b3-tooltips b3-tooltips__n"
           style="display: inline-flex; align-items: center; gap: 4px;"
           :aria-label="t('editor.cancelEditAria')"
+          @click="close"
         >
-          <X :size="14" style="fill: none !important;" />
+          <X
+            :size="14"
+            style="fill: none !important;"
+          />
           <span>{{ t('common.cancel') }}</span>
         </button>
-        <button 
-          class="am-btn am-btn--primary b3-tooltips b3-tooltips__n" 
-          @click="save" 
+        <button
+          class="am-btn am-btn--primary b3-tooltips b3-tooltips__n"
           style="display: inline-flex; align-items: center; gap: 4px;"
           :aria-label="t('editor.saveAria')"
+          @click="save"
         >
-          <Check :size="14" style="fill: none !important;" />
+          <Check
+            :size="14"
+            style="fill: none !important;"
+          />
           <span>{{ t('editor.save') }}</span>
         </button>
       </div>
@@ -68,121 +133,164 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch, nextTick, onUnmounted } from 'vue';
-import { RotateCcw, Layers, Download, X, Check } from 'lucide-vue-next';
-import { getImageEditor, extractVectorDataFromTui, applyVectorDataToTui, getFabricCanvasFromTui } from '../utils/tui-image-editor-bridge';
-import 'tui-image-editor/dist/tui-image-editor.css';
-import { readAssetFile, readOriginalImage, readAssetMetadataFile, saveAssetMetadataFile } from '../utils/file-system';
-import { getImageBlockReEditData, removeImageBlockReEditData } from '../utils/siyuan-block';
-import { getAssetInfoByName } from '../utils/siyuan-db';
-import localeZhCN from '../i18n/tui-locale-zh';
-import { isZhUi } from '../i18n';
-import { calculateDialogSize, getEditorShortcutAction, prepareCanvasExport, resetCanvasObjects, trimAndScaleDataUrl } from '../utils/image-editor';
-import { cleanTuiSvgArtifacts, removeTuiSvgArtifacts, lockHostScroll, unlockHostScroll, resetHostViewport } from '../utils/host-isolation';
-import { showConfirm } from '../utils/confirm';
-import { pushMsg } from '../api';
-import { log, warn, error } from '../utils/logger';
-import { usePlugin } from '../utils/plugin-context';
-import { DEFAULT_IMAGE_EDITOR_TOOLS } from '../utils/editor-tools';
-import { resolveReEditMetadata } from '../utils/reedit-data';
-import type { IAssetReEditMetadata } from '../types/reedit';
+import type { IAssetReEditMetadata } from '../types/reedit'
+import {
+  Check,
+  Download,
+  Layers,
+  RotateCcw,
+  X,
+} from 'lucide-vue-next'
+import {
+  nextTick,
+  onUnmounted,
+  ref,
+  watch,
+} from 'vue'
+import { pushMsg } from '../api'
+import { isZhUi } from '../i18n'
+import localeZhCN from '../i18n/tui-locale-zh'
+import { showConfirm } from '../utils/confirm'
+import { DEFAULT_IMAGE_EDITOR_TOOLS } from '../utils/editor-tools'
+import {
+  readAssetFile,
+  readAssetMetadataFile,
+  readOriginalImage,
+  saveAssetMetadataFile,
+} from '../utils/file-system'
+import {
+  cleanTuiSvgArtifacts,
+  lockHostScroll,
+  removeTuiSvgArtifacts,
+  resetHostViewport,
+  unlockHostScroll,
+} from '../utils/host-isolation'
+import {
+  calculateDialogSize,
+  getEditorShortcutAction,
+  prepareCanvasExport,
+  resetCanvasObjects,
+  trimAndScaleDataUrl,
+} from '../utils/image-editor'
+import {
+  error,
+  log,
+  warn,
+} from '../utils/logger'
+import { usePlugin } from '../utils/plugin-context'
+import { resolveReEditMetadata } from '../utils/reedit-data'
+import {
+  getImageBlockReEditData,
+  removeImageBlockReEditData,
+} from '../utils/siyuan-block'
+import { getAssetInfoByName } from '../utils/siyuan-db'
+import {
+  applyVectorDataToTui,
+  extractVectorDataFromTui,
+  getFabricCanvasFromTui,
+  getImageEditor,
+} from '../utils/tui-image-editor-bridge'
+import 'tui-image-editor/dist/tui-image-editor.css'
 
 const props = defineProps<{
-  visible: boolean;
-  assetName: string;
-  blockId?: string;
-}>();
+  visible: boolean
+  assetName: string
+  blockId?: string
+}>()
 
-const emit = defineEmits(['update:visible', 'save-edited']);
+const emit = defineEmits(['update:visible', 'save-edited'])
 
-const tuiEditorContainer = ref<HTMLElement | null>(null);
-let editorInstance: any = null;
+const tuiEditorContainer = ref<HTMLElement | null>(null)
+let editorInstance: any = null
 
-const dialogWidth = ref('900px');
-const dialogHeight = ref('600px');
-const originalSize = ref<{ width: number; height: number }>({ width: 0, height: 0 });
+const dialogWidth = ref('900px')
+const dialogHeight = ref('600px')
+const originalSize = ref<{ width: number, height: number }>({
+  width: 0,
+  height: 0,
+})
 
 // 二次编辑模式状态
-const isReEditMode = ref(false);
-const reEditMetadata = ref<IAssetReEditMetadata | null>(null);
-const originalStoragePath = ref('');
+const isReEditMode = ref(false)
+const reEditMetadata = ref<IAssetReEditMetadata | null>(null)
+const originalStoragePath = ref('')
 
 /**
  * 拦截键盘快捷键，支持 Esc 退出，并防止事件冒泡至思源笔记触发思源全局撤销/重做或快捷键
  */
 function handleKeyDown(e: KeyboardEvent) {
-  if (!editorInstance) return;
+  if (!editorInstance) return
 
   // 按 Esc 键退出图片编辑器（如果在文本编辑状态，先退出文本编辑）
   if (e.key === 'Escape') {
-    const canvas = getFabricCanvasFromTui(editorInstance);
-    const activeObj = canvas?.getActiveObject ? canvas.getActiveObject() : null;
+    const canvas = getFabricCanvasFromTui(editorInstance)
+    const activeObj = canvas?.getActiveObject ? canvas.getActiveObject() : null
     if (activeObj && activeObj.isEditing && typeof activeObj.exitEditing === 'function') {
-      activeObj.exitEditing();
-      canvas.renderAll();
-      e.preventDefault();
-      e.stopPropagation();
-      e.stopImmediatePropagation();
-      return;
+      activeObj.exitEditing()
+      canvas.renderAll()
+      e.preventDefault()
+      e.stopPropagation()
+      e.stopImmediatePropagation()
+      return
     }
-    e.preventDefault();
-    e.stopPropagation();
-    e.stopImmediatePropagation();
-    close();
-    return;
+    e.preventDefault()
+    e.stopPropagation()
+    e.stopImmediatePropagation()
+    close()
+    return
   }
 
-  const action = getEditorShortcutAction(e);
+  const action = getEditorShortcutAction(e)
   if (action && (action.isUndo || action.isRedo)) {
-    e.preventDefault();
-    e.stopPropagation();
-    e.stopImmediatePropagation();
+    e.preventDefault()
+    e.stopPropagation()
+    e.stopImmediatePropagation()
 
     if (action.isUndo) {
       if (typeof editorInstance.undo === 'function') {
-        editorInstance.undo().catch(() => {});
+        editorInstance.undo().catch(() => {})
       }
     } else if (action.isRedo) {
       if (typeof editorInstance.redo === 'function') {
-        editorInstance.redo().catch(() => {});
+        editorInstance.redo().catch(() => {})
       }
     }
-    return;
+    return
   }
 
   // 阻断修饰键（Ctrl/Meta/Alt）组合键向宿主思源冒泡，避免误触思源全局面板或快捷操作
   if (e.ctrlKey || e.metaKey || e.altKey) {
-    e.stopPropagation();
+    e.stopPropagation()
   }
 }
 
 /** 拆卸编辑器外围：清理 TUI 注入的 SVG、解锁宿主滚动、复位视口（rAF 后再补一次，防止布局残留） */
 function teardownEditorChrome() {
-  removeTuiSvgArtifacts();
-  unlockHostScroll();
-  resetHostViewport();
+  removeTuiSvgArtifacts()
+  unlockHostScroll()
+  resetHostViewport()
   if (typeof requestAnimationFrame === 'function') {
     requestAnimationFrame(() => {
-      resetHostViewport();
-      cleanTuiSvgArtifacts();
-    });
+      resetHostViewport()
+      cleanTuiSvgArtifacts()
+    })
   }
 }
 
 watch(() => props.visible, async (newVal) => {
   if (newVal && props.assetName) {
     // 进入编辑器界面：立即锁定宿主滚动、清理并隔离可能存在的 TUI SVG 节点，重置视口
-    lockHostScroll();
-    cleanTuiSvgArtifacts();
-    resetHostViewport();
+    lockHostScroll()
+    cleanTuiSvgArtifacts()
+    resetHostViewport()
 
-    window.addEventListener('keydown', handleKeyDown, true);
-    isReEditMode.value = false;
-    reEditMetadata.value = null;
-    originalStoragePath.value = '';
+    window.addEventListener('keydown', handleKeyDown, true)
+    isReEditMode.value = false
+    reEditMetadata.value = null
+    originalStoragePath.value = ''
 
-    let imageBlob: Blob | null = null;
-    let initialUrl = '';
+    let imageBlob: Blob | null = null
+    let initialUrl = ''
 
     // 二次编辑元数据解析编排（Sidecar 优先 → 块属性回退 → 自愈迁移）已收敛至 reedit-data
     const meta = await resolveReEditMetadata(props.assetName, props.blockId, {
@@ -190,125 +298,128 @@ watch(() => props.visible, async (newVal) => {
       saveMetadataFile: saveAssetMetadataFile,
       findReEditBlockId: async (name) => {
         try {
-          const assetInfo = await getAssetInfoByName(name);
+          const assetInfo = await getAssetInfoByName(name)
           if (assetInfo?.reEditBlockId) {
-            return assetInfo.reEditBlockId;
+            return assetInfo.reEditBlockId
           }
           if (assetInfo?.references && assetInfo.references.length === 1) {
-            return assetInfo.references[0].id;
+            return assetInfo.references[0].id
           }
         } catch (e) {}
-        return undefined;
+        return undefined
       },
       getBlockReEditData: getImageBlockReEditData,
-    });
+    })
 
     // 3. 加载二次编辑底图
     if (meta) {
-      isReEditMode.value = true;
-      reEditMetadata.value = meta;
-      originalStoragePath.value = meta.originalStoragePath;
+      isReEditMode.value = true
+      reEditMetadata.value = meta
+      originalStoragePath.value = meta.originalStoragePath
 
       // 尝试从隔离存储中读取干净原始底图
-      imageBlob = await readOriginalImage(meta.originalStoragePath);
+      imageBlob = await readOriginalImage(meta.originalStoragePath)
       if (!imageBlob) {
-        warn(`[ImageEditorDialog] 未能从隔离目录读取底图 ${meta.originalStoragePath}，尝试降级读取当前 assets`);
+        warn(`[ImageEditorDialog] 未能从隔离目录读取底图 ${meta.originalStoragePath}，尝试降级读取当前 assets`)
       }
     }
 
     // 2. 如果不是二次编辑模式或读取隔离底图失败，读取当前 assets 图片
     if (!imageBlob) {
-      imageBlob = await readAssetFile(props.assetName);
+      imageBlob = await readAssetFile(props.assetName)
     }
 
     if (imageBlob) {
-      initialUrl = URL.createObjectURL(imageBlob);
+      initialUrl = URL.createObjectURL(imageBlob)
     } else {
-      initialUrl = `/assets/${props.assetName}`;
+      initialUrl = `/assets/${props.assetName}`
     }
 
-    const img = new Image();
+    const img = new Image()
     img.onload = async () => {
-      originalSize.value = { width: img.width, height: img.height };
-      const dialogSize = calculateDialogSize(img.width, img.height, window.innerWidth, window.innerHeight);
-      
-      dialogWidth.value = `${dialogSize.width}px`;
-      dialogHeight.value = `${dialogSize.height}px`;
+      originalSize.value = {
+        width: img.width,
+        height: img.height,
+      }
+      const dialogSize = calculateDialogSize(img.width, img.height, window.innerWidth, window.innerHeight)
 
-      await nextTick();
-      cleanTuiSvgArtifacts();
-      resetHostViewport();
+      dialogWidth.value = `${dialogSize.width}px`
+      dialogHeight.value = `${dialogSize.height}px`
+
+      await nextTick()
+      cleanTuiSvgArtifacts()
+      resetHostViewport()
       initEditor(initialUrl, async () => {
-        cleanTuiSvgArtifacts();
-        resetHostViewport();
+        cleanTuiSvgArtifacts()
+        resetHostViewport()
         // 如果有二次编辑矢量图层，在编辑器底图完全就绪后注入恢复
         if (isReEditMode.value && reEditMetadata.value?.vectorData) {
-          log('[ImageEditorDialog] 正在还原历史矢量标注图层...');
-          await applyVectorDataToTui(editorInstance, reEditMetadata.value.vectorData);
+          log('[ImageEditorDialog] 正在还原历史矢量标注图层...')
+          await applyVectorDataToTui(editorInstance, reEditMetadata.value.vectorData)
         }
-        cleanTuiSvgArtifacts();
-        resetHostViewport();
-      });
-    };
-    img.onerror = async () => {
-      await nextTick();
-      cleanTuiSvgArtifacts();
-      resetHostViewport();
-      initEditor(initialUrl);
-    };
-    img.src = initialUrl;
-  } else {
-    window.removeEventListener('keydown', handleKeyDown, true);
-    if (editorInstance) {
-      editorInstance.destroy();
-      editorInstance = null;
+        cleanTuiSvgArtifacts()
+        resetHostViewport()
+      })
     }
-    teardownEditorChrome();
+    img.onerror = async () => {
+      await nextTick()
+      cleanTuiSvgArtifacts()
+      resetHostViewport()
+      initEditor(initialUrl)
+    }
+    img.src = initialUrl
+  } else {
+    window.removeEventListener('keydown', handleKeyDown, true)
+    if (editorInstance) {
+      editorInstance.destroy()
+      editorInstance = null
+    }
+    teardownEditorChrome()
   }
-});
+})
 
 onUnmounted(() => {
-  window.removeEventListener('keydown', handleKeyDown, true);
+  window.removeEventListener('keydown', handleKeyDown, true)
   if (editorInstance) {
-    editorInstance.destroy();
-    editorInstance = null;
+    editorInstance.destroy()
+    editorInstance = null
   }
-  teardownEditorChrome();
-});
+  teardownEditorChrome()
+})
 
 async function waitForEditorImageLoaded(editor: any, maxWaitMs = 3000): Promise<boolean> {
-  const start = Date.now();
+  const start = Date.now()
   while (Date.now() - start < maxWaitMs) {
-    const canvas = getFabricCanvasFromTui(editor);
+    const canvas = getFabricCanvasFromTui(editor)
     if (canvas && canvas.backgroundImage && (canvas.backgroundImage.width || 0) > 0) {
-      await new Promise((r) => setTimeout(r, 80));
-      return true;
+      await new Promise((r) => setTimeout(r, 80))
+      return true
     }
-    await new Promise((r) => setTimeout(r, 50));
+    await new Promise((r) => setTimeout(r, 50))
   }
-  return false;
+  return false
 }
 
 function initEditor(url: string, onReady?: () => Promise<void>) {
-  if (!tuiEditorContainer.value) return;
-  
+  if (!tuiEditorContainer.value) return
+
   if (editorInstance) {
-    editorInstance.destroy();
+    editorInstance.destroy()
   }
 
-  cleanTuiSvgArtifacts();
-  resetHostViewport();
+  cleanTuiSvgArtifacts()
+  resetHostViewport()
 
-  const ImageEditorConstructor = getImageEditor();
-  log('Resolved constructor dynamically:', ImageEditorConstructor);
+  const ImageEditorConstructor = getImageEditor()
+  log('Resolved constructor dynamically:', ImageEditorConstructor)
 
-  const plugin = usePlugin() as any;
-  const configuredTools = plugin?.settings?.imageEditorTools;
+  const plugin = usePlugin() as any
+  const configuredTools = plugin?.settings?.imageEditorTools
   const menuTools = Array.isArray(configuredTools) && configuredTools.length > 0
     ? configuredTools
-    : [...DEFAULT_IMAGE_EDITOR_TOOLS];
+    : [...DEFAULT_IMAGE_EDITOR_TOOLS]
 
-  const initMenu = menuTools.includes('crop') ? 'crop' : (menuTools[0] || '');
+  const initMenu = menuTools.includes('crop') ? 'crop' : (menuTools[0] || '')
 
   editorInstance = new ImageEditorConstructor(tuiEditorContainer.value, {
     includeUI: {
@@ -320,65 +431,65 @@ function initEditor(url: string, onReady?: () => Promise<void>) {
         // 默认暗色主题
         'common.bi.image': '',
         'common.bisize.width': '0px',
-        'common.bisize.height': '0px'
+        'common.bisize.height': '0px',
       },
       ...(isZhUi() ? { locale: localeZhCN } : {}),
       menu: menuTools,
       // 默认初始化打开裁剪操作菜单（若已禁用裁剪则自动切换为首个可用菜单）
-      initMenu: initMenu,
+      initMenu,
       uiSize: {
         width: '100%',
-        height: '100%'
+        height: '100%',
       },
-      menuBarPosition: 'bottom'
+      menuBarPosition: 'bottom',
     },
     cssMaxWidth: window.innerWidth * 0.9,
     cssMaxHeight: window.innerHeight * 0.9,
     selectionStyle: {
       cornerSize: 8,
-      rotatingPointOffset: 30
-    }
-  });
+      rotatingPointOffset: 30,
+    },
+  })
 
   // TUI Theme 构造后会向 body 挂载 default-icons，立即执行清理隔离与视口复位
-  cleanTuiSvgArtifacts();
-  resetHostViewport();
+  cleanTuiSvgArtifacts()
+  resetHostViewport()
 
   if (onReady) {
     (async () => {
-      await waitForEditorImageLoaded(editorInstance);
-      cleanTuiSvgArtifacts();
-      resetHostViewport();
+      await waitForEditorImageLoaded(editorInstance)
+      cleanTuiSvgArtifacts()
+      resetHostViewport()
       try {
-        await onReady();
+        await onReady()
       } catch (e) {
-        warn('[ImageEditorDialog] onReady callback execution error:', e);
+        warn('[ImageEditorDialog] onReady callback execution error:', e)
       }
-      cleanTuiSvgArtifacts();
-      resetHostViewport();
-    })();
+      cleanTuiSvgArtifacts()
+      resetHostViewport()
+    })()
   }
 }
 
 function close() {
-  emit('update:visible', false);
-  teardownEditorChrome();
+  emit('update:visible', false)
+  teardownEditorChrome()
 }
 
 async function handleResetOriginal() {
-  if (!editorInstance) return;
+  if (!editorInstance) return
   const confirmed = await showConfirm({
     title: t('editor.resetOriginalTitle'),
     message: t('editor.resetOriginalMsg'),
     confirmText: t('editor.confirmReset'),
     danger: true,
-  });
-  if (!confirmed) return;
+  })
+  if (!confirmed) return
 
-  const canvas = getFabricCanvasFromTui(editorInstance);
+  const canvas = getFabricCanvasFromTui(editorInstance)
   if (canvas) {
-    resetCanvasObjects(canvas);
-    pushMsg(t('editor.resetDone'));
+    resetCanvasObjects(canvas)
+    pushMsg(t('editor.resetDone'))
   }
 }
 
@@ -388,30 +499,30 @@ async function handleFlattenLayers() {
     message: t('editor.flattenLayersMsg'),
     confirmText: t('editor.confirmFlatten'),
     danger: true,
-  });
-  if (!confirmed) return;
+  })
+  if (!confirmed) return
 
-  isReEditMode.value = false;
-  originalStoragePath.value = '';
+  isReEditMode.value = false
+  originalStoragePath.value = ''
   if (props.blockId) {
-    await removeImageBlockReEditData(props.blockId);
+    await removeImageBlockReEditData(props.blockId)
   }
-  pushMsg(t('editor.flattenDone'));
+  pushMsg(t('editor.flattenDone'))
 }
 
 async function downloadLocal() {
-  if (!editorInstance) return;
+  if (!editorInstance) return
   try {
-    const { dataUrl } = await prepareCanvasExport(editorInstance, originalSize.value);
+    const { dataUrl } = await prepareCanvasExport(editorInstance, originalSize.value)
 
-    const a = document.createElement('a');
-    a.href = dataUrl;
-    a.download = props.assetName;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
+    const a = document.createElement('a')
+    a.href = dataUrl
+    a.download = props.assetName
+    document.body.appendChild(a)
+    a.click()
+    document.body.removeChild(a)
   } catch (e) {
-    error("Failed to download image", e);
+    error("Failed to download image", e)
   }
 }
 
@@ -425,33 +536,36 @@ function buildSaveEditedPayload(dataUrl: string, vectorData: IVectorLayerData | 
     isReEditMode: isReEditMode.value,
     originalStoragePath: originalStoragePath.value,
     originalSize: originalSize.value,
-  };
+  }
 }
 
 async function save() {
   if (!editorInstance) {
-    warn("save clicked but editorInstance is null");
-    return;
+    warn("save clicked but editorInstance is null")
+    return
   }
-  log("save clicked, export starting...");
+  log("save clicked, export starting...")
   try {
-    const { dataUrl, vectorData } = await prepareCanvasExport(editorInstance, originalSize.value);
+    const {
+      dataUrl,
+      vectorData,
+    } = await prepareCanvasExport(editorInstance, originalSize.value)
 
-    emit('save-edited', buildSaveEditedPayload(dataUrl, vectorData));
-    close();
+    emit('save-edited', buildSaveEditedPayload(dataUrl, vectorData))
+    close()
   } catch (e) {
-    error("Failed during save resolution adjustment", e);
+    error("Failed during save resolution adjustment", e)
     try {
       if (typeof editorInstance.stopDrawingMode === 'function') {
-        editorInstance.stopDrawingMode();
+        editorInstance.stopDrawingMode()
       }
-      let rawDataUrl = editorInstance.toDataURL ? editorInstance.toDataURL() : '';
-      rawDataUrl = await trimAndScaleDataUrl(rawDataUrl, originalSize.value);
-      const vectorData = extractVectorDataFromTui(editorInstance);
-      emit('save-edited', buildSaveEditedPayload(rawDataUrl, vectorData));
-      close();
+      let rawDataUrl = editorInstance.toDataURL ? editorInstance.toDataURL() : ''
+      rawDataUrl = await trimAndScaleDataUrl(rawDataUrl, originalSize.value)
+      const vectorData = extractVectorDataFromTui(editorInstance)
+      emit('save-edited', buildSaveEditedPayload(rawDataUrl, vectorData))
+      close()
     } catch (err) {
-      error("Fatal error saving image", err);
+      error("Fatal error saving image", err)
     }
   }
 }

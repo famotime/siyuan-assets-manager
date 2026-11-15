@@ -136,6 +136,6 @@ const localeZhCN: Record<string, string> = {
   'NextStep': '下次序号',
   'ResetStep': '重置为 1',
   'Custom Color': '自定义颜色',
-};
+}
 
-export default localeZhCN;
+export default localeZhCN

@@ -1,6 +1,6 @@
-import type { Plugin } from "siyuan";
+import type { Plugin } from "siyuan"
 
-let plugin: Plugin | null = null;
+let plugin: Plugin | null = null
 
 /**
  * 插件实例的全局持有者。
@@ -12,7 +12,7 @@ let plugin: Plugin | null = null;
  */
 export function usePlugin(pluginProps?: Plugin): Plugin {
   if (pluginProps) {
-    plugin = pluginProps;
+    plugin = pluginProps
   }
-  return plugin as Plugin;
+  return plugin as Plugin
 }

@@ -1,3 +1,12 @@
+import {
+  log,
+  warn,
+} from './logger'
+import {
+  extractVectorDataFromTui,
+  getFabricCanvasFromTui,
+} from './tui-image-editor-bridge'
+
 export type AnnotationShape = 'circle' | 'rect' | 'triangle'
 
 export function calculateDialogSize(
@@ -32,9 +41,6 @@ export function calculateAnnotationTextTop(
 
   return shapeAdjustedY + fontSize * 0.08
 }
-
-import { log, warn } from './logger'
-import { extractVectorDataFromTui, getFabricCanvasFromTui } from './tui-image-editor-bridge'
 
 export interface ImageSize {
   width: number
@@ -104,27 +110,42 @@ export function calculateTargetResolution(
   originalSize: ImageSize,
   currentImageSize?: ImageSize | null,
 ): ImageSize {
-  const { width: exportWidth, height: exportHeight } = exportSize
-  const { width: originalWidth, height: originalHeight } = originalSize
+  const {
+    width: exportWidth,
+    height: exportHeight,
+  } = exportSize
+  const {
+    width: originalWidth,
+    height: originalHeight,
+  } = originalSize
 
   if (originalWidth <= 0 || originalHeight <= 0 || exportWidth <= 0 || exportHeight <= 0) {
-    return { width: exportWidth, height: exportHeight }
+    return {
+      width: exportWidth,
+      height: exportHeight,
+    }
   }
 
   // 1. 如果导出尺寸与原始尺寸完全一致
   if (exportWidth === originalWidth && exportHeight === originalHeight) {
-    return { width: originalWidth, height: originalHeight }
+    return {
+      width: originalWidth,
+      height: originalHeight,
+    }
   }
 
   // 2. 如果存在 currentImageSize，优先判断是否发生了 Crop 裁剪
   if (currentImageSize && currentImageSize.width > 0 && currentImageSize.height > 0) {
     const isFullImage =
-      Math.abs(exportWidth - currentImageSize.width) < 2 &&
-      Math.abs(exportHeight - currentImageSize.height) < 2
+      Math.abs(exportWidth - currentImageSize.width) < 2
+      && Math.abs(exportHeight - currentImageSize.height) < 2
 
     if (isFullImage) {
       // 未被裁剪（或全图裁剪）：不管在编辑器里被 Resize 放大还是缩小，始终还原为原始分辨率
-      return { width: originalWidth, height: originalHeight }
+      return {
+        width: originalWidth,
+        height: originalHeight,
+      }
     }
 
     // 已被裁剪：根据当前主图的缩放比例推算原始物理刻度的分辨率
@@ -132,7 +153,10 @@ export function calculateTargetResolution(
     if (scale > 0) {
       const targetWidth = Math.max(1, Math.round(exportWidth / scale))
       const targetHeight = Math.max(1, Math.round(exportHeight / scale))
-      return { width: targetWidth, height: targetHeight }
+      return {
+        width: targetWidth,
+        height: targetHeight,
+      }
     }
   }
 
@@ -142,11 +166,17 @@ export function calculateTargetResolution(
   const isSameAspectRatio = Math.abs(exportAspect - originalAspect) < 0.01
 
   if (isSameAspectRatio) {
-    return { width: originalWidth, height: originalHeight }
+    return {
+      width: originalWidth,
+      height: originalHeight,
+    }
   }
 
   // 4. 保底情况
-  return { width: exportWidth, height: exportHeight }
+  return {
+    width: exportWidth,
+    height: exportHeight,
+  }
 }
 
 export async function adjustDataUrlResolution(
@@ -167,7 +197,10 @@ export async function adjustDataUrlResolution(
   }
 
   try {
-    const exportSize = { width: img.width, height: img.height }
+    const exportSize = {
+      width: img.width,
+      height: img.height,
+    }
     const targetSize = calculateTargetResolution(exportSize, originalSize, currentImageSize)
 
     if (targetSize.width === exportSize.width && targetSize.height === exportSize.height) {
@@ -260,8 +293,8 @@ export function exportEditorCanvasDataUrl(
 
     if (fabricCanvas && typeof fabricCanvas.toDataURL === 'function') {
       const bgImage =
-        fabricCanvas.backgroundImage ||
-        (fabricCanvas.getObjects ? fabricCanvas.getObjects().find((obj: any) => obj.type === 'image') : null)
+        fabricCanvas.backgroundImage
+        || (fabricCanvas.getObjects ? fabricCanvas.getObjects().find((obj: any) => obj.type === 'image') : null)
 
       let bgRect: BoundingBox
       if (bgImage) {
@@ -382,7 +415,10 @@ export function computeThumbnailSize(
       height = maxSize
     }
   }
-  return { width, height }
+  return {
+    width,
+    height,
+  }
 }
 
 /**
@@ -393,77 +429,80 @@ export function computeThumbnailSize(
  */
 export async function captureAssetThumbnail(
   srcUrlOrBlob: string | Blob,
-  maxSize: number = 160
+  maxSize: number = 160,
 ): Promise<string | undefined> {
-  if (!srcUrlOrBlob) return undefined;
+  if (!srcUrlOrBlob) return undefined
 
-  let objectUrlToRevoke: string | null = null;
-  let srcUrl: string;
+  let objectUrlToRevoke: string | null = null
+  let srcUrl: string
 
   if (typeof srcUrlOrBlob === 'string') {
-    srcUrl = srcUrlOrBlob;
+    srcUrl = srcUrlOrBlob
   } else {
     try {
-      srcUrl = URL.createObjectURL(srcUrlOrBlob);
-      objectUrlToRevoke = srcUrl;
+      srcUrl = URL.createObjectURL(srcUrlOrBlob)
+      objectUrlToRevoke = srcUrl
     } catch {
-      return undefined;
+      return undefined
     }
   }
 
   const revokeObjectUrl = () => {
     if (objectUrlToRevoke) {
       try {
-        URL.revokeObjectURL(objectUrlToRevoke);
+        URL.revokeObjectURL(objectUrlToRevoke)
       } catch {}
-      objectUrlToRevoke = null;
+      objectUrlToRevoke = null
     }
-  };
+  }
 
   // 1500ms 超时保护，避免大图或损坏资源悬挂
-  let img: HTMLImageElement | null = null;
+  let img: HTMLImageElement | null = null
   try {
-    img = await loadImageWithTimeout(srcUrl, 1500, { crossOrigin: true });
+    img = await loadImageWithTimeout(srcUrl, 1500, { crossOrigin: true })
   } finally {
     // 图片 onload 后解码数据已由 Image 元素持有，先于绘制回收 blob URL 不影响 drawImage
-    revokeObjectUrl();
+    revokeObjectUrl()
   }
-  if (!img) return undefined;
+  if (!img) return undefined
 
   try {
-    let { naturalWidth: width, naturalHeight: height } = img;
+    let {
+      naturalWidth: width,
+      naturalHeight: height,
+    } = img
     if (!width || !height) {
-      width = img.width || 0;
-      height = img.height || 0;
+      width = img.width || 0
+      height = img.height || 0
     }
     if (width <= 0 || height <= 0) {
-      return undefined;
+      return undefined
     }
 
-    const size = computeThumbnailSize(width, height, maxSize);
+    const size = computeThumbnailSize(width, height, maxSize)
 
-    const canvas = document.createElement('canvas');
-    canvas.width = size.width;
-    canvas.height = size.height;
-    const ctx = canvas.getContext('2d');
+    const canvas = document.createElement('canvas')
+    canvas.width = size.width
+    canvas.height = size.height
+    const ctx = canvas.getContext('2d')
     if (!ctx) {
-      return undefined;
+      return undefined
     }
 
-    ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = 'medium';
-    ctx.drawImage(img, 0, 0, size.width, size.height);
+    ctx.imageSmoothingEnabled = true
+    ctx.imageSmoothingQuality = 'medium'
+    ctx.drawImage(img, 0, 0, size.width, size.height)
 
     // 优先使用高压缩比的 webp，降级为 jpeg
-    let dataUrl = '';
+    let dataUrl = ''
     try {
-      dataUrl = canvas.toDataURL('image/webp', 0.65);
+      dataUrl = canvas.toDataURL('image/webp', 0.65)
     } catch {
-      dataUrl = canvas.toDataURL('image/jpeg', 0.65);
+      dataUrl = canvas.toDataURL('image/jpeg', 0.65)
     }
-    return dataUrl || undefined;
+    return dataUrl || undefined
   } catch {
-    return undefined;
+    return undefined
   }
 }
 
@@ -474,15 +513,24 @@ export async function captureAssetThumbnail(
  * 两个阈值（0.02 / 10）是行为核心，独立成纯函数以便直测。
  */
 export function computeTrimTargetSize(contentBox: BoundingBox, originalSize: ImageSize): ImageSize {
-  const { width: origW, height: origH } = originalSize
+  const {
+    width: origW,
+    height: origH,
+  } = originalSize
   const contentAspect = contentBox.width / contentBox.height
   const origAspect = origW / origH
 
   // 检查长宽比是否与原图一致且尺寸接近原图（允许微小误差）
   if (Math.abs(contentAspect - origAspect) < 0.02 && Math.abs(contentBox.width - origW) < 10) {
-    return { width: origW, height: origH }
+    return {
+      width: origW,
+      height: origH,
+    }
   }
-  return { width: contentBox.width, height: contentBox.height }
+  return {
+    width: contentBox.width,
+    height: contentBox.height,
+  }
 }
 
 /**
@@ -581,14 +629,23 @@ export function getEditorShortcutAction(e: {
   const key = e.key.toLowerCase()
   if (key === 'z') {
     if (e.shiftKey) {
-      return { isUndo: false, isRedo: true }
+      return {
+        isUndo: false,
+        isRedo: true,
+      }
     } else {
-      return { isUndo: true, isRedo: false }
+      return {
+        isUndo: true,
+        isRedo: false,
+      }
     }
   }
 
   if (key === 'y') {
-    return { isUndo: false, isRedo: true }
+    return {
+      isUndo: false,
+      isRedo: true,
+    }
   }
 
   return null

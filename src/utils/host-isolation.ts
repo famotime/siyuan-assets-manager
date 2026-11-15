@@ -5,33 +5,33 @@
 
 export function resetHostViewport(): void {
   if (typeof window === 'undefined' || typeof document === 'undefined') {
-    return;
+    return
   }
 
   try {
     if (document.body && (document.body.scrollTop !== 0 || document.body.scrollLeft !== 0)) {
-      document.body.scrollTop = 0;
-      document.body.scrollLeft = 0;
+      document.body.scrollTop = 0
+      document.body.scrollLeft = 0
     }
     if (document.documentElement && (document.documentElement.scrollTop !== 0 || document.documentElement.scrollLeft !== 0)) {
-      document.documentElement.scrollTop = 0;
-      document.documentElement.scrollLeft = 0;
+      document.documentElement.scrollTop = 0
+      document.documentElement.scrollLeft = 0
     }
     if (typeof window.scrollTo === 'function') {
-      window.scrollTo(0, 0);
+      window.scrollTo(0, 0)
     }
   } catch (e) {
     // 忽略在受限环境下的滚动异常
   }
 }
 
-let originalBodyOverflow: string | null = null;
-let originalHtmlOverflow: string | null = null;
-let hostScrollLockCount = 0;
-let isHostScrollListenerAttached = false;
+let originalBodyOverflow: string | null = null
+let originalHtmlOverflow: string | null = null
+let hostScrollLockCount = 0
+let isHostScrollListenerAttached = false
 
 function onHostScrollTriggered(): void {
-  resetHostViewport();
+  resetHostViewport()
 }
 
 /**
@@ -40,26 +40,29 @@ function onHostScrollTriggered(): void {
  */
 export function lockHostScroll(): void {
   if (typeof window === 'undefined' || typeof document === 'undefined') {
-    return;
+    return
   }
 
-  hostScrollLockCount += 1;
+  hostScrollLockCount += 1
   if (hostScrollLockCount === 1) {
     if (document.body) {
-      originalBodyOverflow = document.body.style.overflow;
-      document.body.style.overflow = 'hidden';
+      originalBodyOverflow = document.body.style.overflow
+      document.body.style.overflow = 'hidden'
     }
     if (document.documentElement) {
-      originalHtmlOverflow = document.documentElement.style.overflow;
-      document.documentElement.style.overflow = 'hidden';
+      originalHtmlOverflow = document.documentElement.style.overflow
+      document.documentElement.style.overflow = 'hidden'
     }
 
-    resetHostViewport();
+    resetHostViewport()
 
     if (!isHostScrollListenerAttached) {
-      window.addEventListener('scroll', onHostScrollTriggered, { passive: true });
-      document.addEventListener('scroll', onHostScrollTriggered, { passive: true, capture: true });
-      isHostScrollListenerAttached = true;
+      window.addEventListener('scroll', onHostScrollTriggered, { passive: true })
+      document.addEventListener('scroll', onHostScrollTriggered, {
+        passive: true,
+        capture: true,
+      })
+      isHostScrollListenerAttached = true
     }
   }
 }
@@ -69,27 +72,27 @@ export function lockHostScroll(): void {
  */
 export function unlockHostScroll(): void {
   if (typeof window === 'undefined' || typeof document === 'undefined') {
-    return;
+    return
   }
 
-  hostScrollLockCount = Math.max(0, hostScrollLockCount - 1);
+  hostScrollLockCount = Math.max(0, hostScrollLockCount - 1)
   if (hostScrollLockCount === 0) {
     if (document.body && originalBodyOverflow !== null) {
-      document.body.style.overflow = originalBodyOverflow;
-      originalBodyOverflow = null;
+      document.body.style.overflow = originalBodyOverflow
+      originalBodyOverflow = null
     }
     if (document.documentElement && originalHtmlOverflow !== null) {
-      document.documentElement.style.overflow = originalHtmlOverflow;
-      originalHtmlOverflow = null;
+      document.documentElement.style.overflow = originalHtmlOverflow
+      originalHtmlOverflow = null
     }
 
     if (isHostScrollListenerAttached) {
-      window.removeEventListener('scroll', onHostScrollTriggered);
-      document.removeEventListener('scroll', onHostScrollTriggered, { capture: true });
-      isHostScrollListenerAttached = false;
+      window.removeEventListener('scroll', onHostScrollTriggered)
+      document.removeEventListener('scroll', onHostScrollTriggered, { capture: true })
+      isHostScrollListenerAttached = false
     }
 
-    resetHostViewport();
+    resetHostViewport()
   }
 }
 
@@ -101,26 +104,26 @@ export function unlockHostScroll(): void {
  */
 export function cleanTuiSvgArtifacts(): void {
   if (typeof document === 'undefined') {
-    return;
+    return
   }
 
-  const defs = document.getElementById('tui-image-editor-svg-default-icons');
+  const defs = document.getElementById('tui-image-editor-svg-default-icons')
   if (defs?.parentElement) {
-    const svgEl = defs.parentElement as HTMLElement;
+    const svgEl = defs.parentElement as HTMLElement
     svgEl.style.cssText =
-      'display: none !important; position: absolute !important; top: -9999px !important; left: -9999px !important; width: 0 !important; height: 0 !important; overflow: hidden !important; pointer-events: none !important; visibility: hidden !important;';
+      'display: none !important; position: absolute !important; top: -9999px !important; left: -9999px !important; width: 0 !important; height: 0 !important; overflow: hidden !important; pointer-events: none !important; visibility: hidden !important;'
   }
 
   // 兜底扫描挂载在 document.body 下的所有无类名隐藏 SVG 标签
   if (document.body) {
-    const bodySvgs = document.body.querySelectorAll(':scope > svg');
+    const bodySvgs = document.body.querySelectorAll(':scope > svg')
     bodySvgs.forEach((el) => {
-      const svg = el as HTMLElement;
+      const svg = el as HTMLElement
       if (svg.getAttribute('display') === 'none' || svg.querySelector('#tui-image-editor-svg-default-icons')) {
         svg.style.cssText =
-          'display: none !important; position: absolute !important; top: -9999px !important; left: -9999px !important; width: 0 !important; height: 0 !important; overflow: hidden !important; pointer-events: none !important; visibility: hidden !important;';
+          'display: none !important; position: absolute !important; top: -9999px !important; left: -9999px !important; width: 0 !important; height: 0 !important; overflow: hidden !important; pointer-events: none !important; visibility: hidden !important;'
       }
-    });
+    })
   }
 }
 
@@ -129,13 +132,13 @@ export function cleanTuiSvgArtifacts(): void {
  */
 export function removeTuiSvgArtifacts(): void {
   if (typeof document === 'undefined') {
-    return;
+    return
   }
 
-  const defs = document.getElementById('tui-image-editor-svg-default-icons');
+  const defs = document.getElementById('tui-image-editor-svg-default-icons')
   if (defs?.parentElement && defs.parentElement.parentElement === document.body) {
     try {
-      document.body.removeChild(defs.parentElement);
+      document.body.removeChild(defs.parentElement)
     } catch (e) {
       // 节点若已被移除则忽略
     }

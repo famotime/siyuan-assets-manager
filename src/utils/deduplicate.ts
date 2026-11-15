@@ -1,126 +1,136 @@
-import { readAssetFile } from './file-system';
-import type { AssetInfo } from './siyuan-db';
-import { SYSTEM_PROTECTED_ASSETS } from './asset-model';
-import { usePlugin } from './plugin-context';
-import { t } from '@/i18n';
+import type {
+  IAssetFingerprint,
+  IFingerprintStore,
+} from './dedup-fingerprint-store'
+import type { AssetInfo } from './siyuan-db'
+import { t } from '@/i18n'
+import { SYSTEM_PROTECTED_ASSETS } from './asset-model'
+import {
+  mapWithConcurrency,
+  normalizeConcurrency,
+} from './concurrency'
 import {
   createEmptyFingerprintStore,
+
+
   isFingerprintValid,
   pruneFingerprintStore,
-  type IAssetFingerprint,
-  type IFingerprintStore,
-} from './dedup-fingerprint-store';
-import { log, warn } from './logger';
-import { mapWithConcurrency, normalizeConcurrency } from './concurrency';
+} from './dedup-fingerprint-store'
+import {
+  calculateDHashSimilarity,
+  computeFileHash,
+  computeImageDHash,
+  isImageFile,
+} from './dedup-hash'
+import { readAssetFile } from './file-system'
+import {
+  log,
+  warn,
+} from './logger'
+
+import { usePlugin } from './plugin-context'
 
 // 重新导出纯算法模块中的函数与常量
 export {
+  calculateDHashSimilarity,
+  calculateHammingDistance,
+  computeDHashFromGrayscale,
+  computeFileHash,
+  computeImageDHash,
   IMAGE_EXTENSIONS,
   isImageFile,
-  computeFileHash,
-  computeDHashFromGrayscale,
-  computeImageDHash,
-  calculateHammingDistance,
-  calculateDHashSimilarity,
-} from './dedup-hash';
+} from './dedup-hash'
 
 // 重新导出归一化合并工作流模块
 export {
-  normalizeDuplicateGroup,
   batchNormalizeDuplicateGroups,
-  type INormalizeStats,
   type INormalizeOptions,
-} from './dedup-normalize';
+  type INormalizeStats,
+  normalizeDuplicateGroup,
+} from './dedup-normalize'
 
-import {
-  isImageFile,
-  computeFileHash,
-  computeImageDHash,
-  calculateDHashSimilarity,
-} from './dedup-hash';
-
-export type DeduplicateMode = 'exact' | 'similar';
+export type DeduplicateMode = 'exact' | 'similar'
 
 export interface IDuplicateItem {
-  asset: AssetInfo;
-  hash?: string; // SHA-256 文件哈希 (精确模式)
-  dHash?: string; // 64位感知哈希 (视觉相似模式)
-  score: number; // 智能推荐分数
-  isCanonical: boolean; // 是否为选中的主保留项
-  width?: number; // 图片宽度
-  height?: number; // 图片高度
+  asset: AssetInfo
+  hash?: string // SHA-256 文件哈希 (精确模式)
+  dHash?: string // 64位感知哈希 (视觉相似模式)
+  score: number // 智能推荐分数
+  isCanonical: boolean // 是否为选中的主保留项
+  width?: number // 图片宽度
+  height?: number // 图片高度
 }
 
 export interface IDuplicateGroup {
-  id: string; // 唯一分组标识
-  mode: DeduplicateMode; // 去重模式
-  similarity: number; // 相似度 0~1 (精确模式为 1.0)
-  canonicalAssetName: string; // 当前选中的主资源文件名
-  items: IDuplicateItem[]; // 组内资源列表
-  redundantCount: number; // 冗余文件数量 (items.length - 1)
-  redundantSize: number; // 预估可释放空间 (字节)
-  isProcessed?: boolean; // 是否已归一化处理
-  isIgnored?: boolean; // 是否已忽略
+  id: string // 唯一分组标识
+  mode: DeduplicateMode // 去重模式
+  similarity: number // 相似度 0~1 (精确模式为 1.0)
+  canonicalAssetName: string // 当前选中的主资源文件名
+  items: IDuplicateItem[] // 组内资源列表
+  redundantCount: number // 冗余文件数量 (items.length - 1)
+  redundantSize: number // 预估可释放空间 (字节)
+  isProcessed?: boolean // 是否已归一化处理
+  isIgnored?: boolean // 是否已忽略
 }
 
 export interface IDeduplicateScanProgress {
-  phase: 'grouping' | 'hashing' | 'perceptual' | 'done';
-  current: number;
-  total: number;
-  message: string;
+  phase: 'grouping' | 'hashing' | 'perceptual' | 'done'
+  current: number
+  total: number
+  message: string
 }
 
 export interface IDeduplicateScanStats {
   /** 复用既有指纹的条目数 */
-  reused: number;
+  reused: number
   /** 本次实际重算的条目数 */
-  computed: number;
+  computed: number
 }
 
 export interface IDeduplicateScanResult {
-  exactGroups: IDuplicateGroup[];
-  similarGroups: IDuplicateGroup[];
+  exactGroups: IDuplicateGroup[]
+  similarGroups: IDuplicateGroup[]
   /** 含本次新增/回写的条目，由调用方落盘 */
-  fingerprints: IFingerprintStore;
-  stats: IDeduplicateScanStats;
+  fingerprints: IFingerprintStore
+  stats: IDeduplicateScanStats
 }
 
 /** 阶段二并发度：IO + crypto.subtle.digest，后者真异步且不占主线程，每项仅一个 Blob */
-export const DEFAULT_HASH_CONCURRENCY = 8;
+export const DEFAULT_HASH_CONCURRENCY = 8
 /**
  * 阶段三并发度：Image 解码，每项一个全分辨率位图（一张 4000×3000 约 48MB RGBA），
  * 内存是硬约束。故显著低于阶段二。
  */
-export const DEFAULT_DECODE_CONCURRENCY = 3;
+export const DEFAULT_DECODE_CONCURRENCY = 3
 
 /**
  * 第一阶段：按文件大小快速初筛
  * 过滤掉体积唯一的单文件（仅保留存在相同大小的多文件候选池）
  */
 export function groupBySize(assets: AssetInfo[]): Map<number, AssetInfo[]> {
-  const sizeMap = new Map<number, AssetInfo[]>();
+  const sizeMap = new Map<number, AssetInfo[]>()
   for (const asset of assets) {
-    if (asset.isDir || asset.isOriginal) continue;
+    if (asset.isDir || asset.isOriginal) continue
     // 内核系统关键保留文件（ocr-texts.json 等）绝不进入去重候选池：
     // 否则理论上可与同字节数文件成组，归一化时经无保护deleteAsset删除
-    if (SYSTEM_PROTECTED_ASSETS.has(asset.name)) continue;
-    const size = asset.size || 0;
-    if (size <= 0) continue; // 忽略无效或空文件
+    if (SYSTEM_PROTECTED_ASSETS.has(asset.name)) continue
+    const size = asset.size || 0
+    if (size <= 0) continue // 忽略无效或空文件
 
     if (!sizeMap.has(size)) {
-      sizeMap.set(size, []);
+      sizeMap.set(size, [])
     }
-    sizeMap.get(size)!.push(asset);
+    sizeMap.get(size)!.push(asset)
   }
 
   // 仅保留候选数量 >= 2 的分组
-  const duplicateSizeMap = new Map<number, AssetInfo[]>();
+  const duplicateSizeMap = new Map<number, AssetInfo[]>()
   for (const [size, list] of sizeMap.entries()) {
     if (list.length >= 2) {
-      duplicateSizeMap.set(size, list);
+      duplicateSizeMap.set(size, list)
     }
   }
-  return duplicateSizeMap;
+  return duplicateSizeMap
 }
 
 
@@ -132,42 +142,42 @@ export function groupBySize(assets: AssetInfo[]): Map<number, AssetInfo[]> {
 export function scoreAssetCandidate(
   asset: AssetInfo,
   width: number = 0,
-  height: number = 0
+  height: number = 0,
 ): number {
-  let score = 0;
+  let score = 0
   // 1. 包含二次编辑元数据（最高权重，避免丢失图层标注）
   if (asset.isReEditable) {
-    score += 10000;
+    score += 10000
   }
   // 2. 引用块总数权重
-  score += (asset.refCount || 0) * 100;
+  score += (asset.refCount || 0) * 100
   // 3. 引用文档数量权重
-  score += (asset.docCount || 0) * 50;
+  score += (asset.docCount || 0) * 50
   // 4. 图片物理像素面积（保留更高清晰度）
   if (width * height > 0) {
-    score += Math.min(200, Math.floor((width * height) / 10000));
+    score += Math.min(200, Math.floor((width * height) / 10000))
   }
   // 5. 文件体积
-  score += Math.min(50, Math.floor((asset.size || 0) / 10240));
+  score += Math.min(50, Math.floor((asset.size || 0) / 10240))
   // 6. 更新时间戳更早（越早越可能是原图）
   if (asset.updated) {
-    score += Math.max(0, 10 - Math.floor((Date.now() - asset.updated) / (1000 * 3600 * 24 * 365)));
+    score += Math.max(0, 10 - Math.floor((Date.now() - asset.updated) / (1000 * 3600 * 24 * 365)))
   }
-  return score;
+  return score
 }
 
 /**
  * 挑选出得分最高者作为默认主资源
  */
 export function pickCanonicalAsset(items: IDuplicateItem[]): string {
-  if (!items || items.length === 0) return '';
-  let bestItem = items[0];
+  if (!items || items.length === 0) return ''
+  let bestItem = items[0]
   for (let i = 1; i < items.length; i++) {
     if (items[i].score > bestItem.score) {
-      bestItem = items[i];
+      bestItem = items[i]
     }
   }
-  return bestItem.asset.name;
+  return bestItem.asset.name
 }
 
 /**
@@ -175,12 +185,12 @@ export function pickCanonicalAsset(items: IDuplicateItem[]): string {
  * 不复用 computeFileHash：后者是 async 且面向 Blob，此处只需同步纯函数。
  */
 function fnv1a32(input: string): string {
-  let hash = 0x811c9dc5;
+  let hash = 0x811C9DC5
   for (let i = 0; i < input.length; i++) {
-    hash ^= input.charCodeAt(i);
-    hash = Math.imul(hash, 0x01000193);
+    hash ^= input.charCodeAt(i)
+    hash = Math.imul(hash, 0x01000193)
   }
-  return (hash >>> 0).toString(16).padStart(8, '0');
+  return (hash >>> 0).toString(16).padStart(8, '0')
 }
 
 /**
@@ -197,8 +207,8 @@ function fnv1a32(input: string): string {
  * 无分隔约定会让 ["a,b"] 与 ["a","b"] 派生出同一 id。
  */
 export function deriveGroupId(mode: DeduplicateMode, items: IDuplicateItem[]): string {
-  const names = items.map((it) => it.asset.name).sort();
-  return `${mode}_${fnv1a32(`${mode}\x00${names.join('\x1f')}`)}`;
+  const names = items.map((it) => it.asset.name).sort()
+  return `${mode}_${fnv1a32(`${mode}\x00${names.join('\x1F')}`)}`
 }
 
 /**
@@ -214,31 +224,31 @@ export function deriveGroupId(mode: DeduplicateMode, items: IDuplicateItem[]): s
  */
 export function carryOverGroupState(
   next: IDuplicateGroup[],
-  prev: IDuplicateGroup[]
+  prev: IDuplicateGroup[],
 ): number {
-  const prevById = new Map(prev.map((g) => [g.id, g]));
-  let carried = 0;
+  const prevById = new Map(prev.map((g) => [g.id, g]))
+  let carried = 0
   for (const group of next) {
-    const previous = prevById.get(group.id);
-    if (!previous) continue;
-    if (previous.isProcessed) group.isProcessed = true;
-    if (previous.isIgnored) group.isIgnored = true;
-    if (previous.isProcessed || previous.isIgnored) carried++;
+    const previous = prevById.get(group.id)
+    if (!previous) continue
+    if (previous.isProcessed) group.isProcessed = true
+    if (previous.isIgnored) group.isIgnored = true
+    if (previous.isProcessed || previous.isIgnored) carried++
   }
-  return carried;
+  return carried
 }
 
 /**
  * 计算重复组的冗余空间
  */
 export function calculateGroupRedundantSize(items: IDuplicateItem[], canonicalName: string): number {
-  let total = 0;
+  let total = 0
   for (const item of items) {
     if (item.asset.name !== canonicalName) {
-      total += item.asset.size || 0;
+      total += item.asset.size || 0
     }
   }
-  return total;
+  return total
 }
 
 /**
@@ -246,16 +256,16 @@ export function calculateGroupRedundantSize(items: IDuplicateItem[], canonicalNa
  * 定义在模块层级：阶段三的池化闭包引用该类型，函数内的局部接口不再可见。
  */
 export interface IImageFeature {
-  asset: AssetInfo;
-  dHash: string;
-  width: number;
-  height: number;
-  score: number;
+  asset: AssetInfo
+  dHash: string
+  width: number
+  height: number
+  score: number
 }
 
 /** 成对 dHash 相似度缓存键（与顺序无关），供聚类与组内平均两阶段共用 */
 export function dHashPairKey(dHashA: string, dHashB: string): string {
-  return dHashA < dHashB ? `${dHashA}|${dHashB}` : `${dHashB}|${dHashA}`;
+  return dHashA < dHashB ? `${dHashA}|${dHashB}` : `${dHashB}|${dHashA}`
 }
 
 /**
@@ -269,43 +279,46 @@ export function dHashPairKey(dHashA: string, dHashB: string): string {
 export function clusterBySimilarity(
   features: IImageFeature[],
   minSimilarity: number,
-): { clusters: IImageFeature[][]; pairSimilarity: Map<string, number> } {
-  const parent = new Array(features.length).fill(0).map((_, i) => i);
+): { clusters: IImageFeature[][], pairSimilarity: Map<string, number> } {
+  const parent = Array.from({ length: features.length }).fill(0).map((_, i) => i)
   function findRoot(i: number): number {
-    if (parent[i] === i) return i;
-    parent[i] = findRoot(parent[i]);
-    return parent[i];
+    if (parent[i] === i) return i
+    parent[i] = findRoot(parent[i])
+    return parent[i]
   }
   function union(i: number, j: number) {
-    const rootI = findRoot(i);
-    const rootJ = findRoot(j);
+    const rootI = findRoot(i)
+    const rootJ = findRoot(j)
     if (rootI !== rootJ) {
-      parent[rootI] = rootJ;
+      parent[rootI] = rootJ
     }
   }
 
-  const pairSimilarity = new Map<string, number>();
+  const pairSimilarity = new Map<string, number>()
   for (let i = 0; i < features.length; i++) {
     for (let j = i + 1; j < features.length; j++) {
-      const sim = calculateDHashSimilarity(features[i].dHash, features[j].dHash);
-      pairSimilarity.set(dHashPairKey(features[i].dHash, features[j].dHash), sim);
+      const sim = calculateDHashSimilarity(features[i].dHash, features[j].dHash)
+      pairSimilarity.set(dHashPairKey(features[i].dHash, features[j].dHash), sim)
       if (sim >= minSimilarity) {
-        union(i, j);
+        union(i, j)
       }
     }
   }
 
   // 聚类归组
-  const clusters = new Map<number, IImageFeature[]>();
+  const clusters = new Map<number, IImageFeature[]>()
   for (let i = 0; i < features.length; i++) {
-    const root = findRoot(i);
+    const root = findRoot(i)
     if (!clusters.has(root)) {
-      clusters.set(root, []);
+      clusters.set(root, [])
     }
-    clusters.get(root)!.push(features[i]);
+    clusters.get(root)!.push(features[i])
   }
 
-  return { clusters: Array.from(clusters.values()), pairSimilarity };
+  return {
+    clusters: Array.from(clusters.values()),
+    pairSimilarity,
+  }
 }
 
 /**
@@ -314,9 +327,9 @@ export function clusterBySimilarity(
 function createThrottledProgress(emit: (done: number, total: number) => void) {
   return (done: number, total: number) => {
     if (done % 5 === 0 || done === total) {
-      emit(done, total);
+      emit(done, total)
     }
-  };
+  }
 }
 
 /**
@@ -327,9 +340,9 @@ function buildDuplicateGroup(
   items: IDuplicateItem[],
   similarity: number,
 ): IDuplicateGroup {
-  const canonicalName = pickCanonicalAsset(items);
+  const canonicalName = pickCanonicalAsset(items)
   for (const item of items) {
-    item.isCanonical = item.asset.name === canonicalName;
+    item.isCanonical = item.asset.name === canonicalName
   }
   return {
     id: deriveGroupId(mode, items),
@@ -339,7 +352,7 @@ function buildDuplicateGroup(
     items,
     redundantCount: items.length - 1,
     redundantSize: calculateGroupRedundantSize(items, canonicalName),
-  };
+  }
 }
 
 /**
@@ -348,40 +361,43 @@ function buildDuplicateGroup(
 export async function scanDuplicates(
   assets: AssetInfo[],
   options: {
-    minSimilarity?: number; // 相似度阈值 (0.80 ~ 1.0, 默认 0.90)
-    onProgress?: (progress: IDeduplicateScanProgress) => void;
-    abortSignal?: { aborted: boolean };
-    fingerprints?: IFingerprintStore;
-    forceRehash?: boolean;
+    minSimilarity?: number // 相似度阈值 (0.80 ~ 1.0, 默认 0.90)
+    onProgress?: (progress: IDeduplicateScanProgress) => void
+    abortSignal?: { aborted: boolean }
+    fingerprints?: IFingerprintStore
+    forceRehash?: boolean
     /** 并发度覆盖：hash 为阶段二，decode 为阶段三。非法值回退到各自默认值 */
-    concurrency?: { hash?: number; decode?: number };
-  } = {}
+    concurrency?: { hash?: number, decode?: number }
+  } = {},
 ): Promise<IDeduplicateScanResult> {
-  const minSimilarity = options.minSimilarity ?? 0.90;
-  const onProgress = options.onProgress || (() => {});
-  const abortSignal = options.abortSignal || { aborted: false };
-  const forceRehash = options.forceRehash === true;
+  const minSimilarity = options.minSimilarity ?? 0.90
+  const onProgress = options.onProgress || (() => {})
+  const abortSignal = options.abortSignal || { aborted: false }
+  const forceRehash = options.forceRehash === true
 
   // 复制入参条目，避免污染调用方持有的对象
   const fingerprints: IFingerprintStore = options.fingerprints
-    ? { version: options.fingerprints.version, entries: { ...options.fingerprints.entries } }
-    : createEmptyFingerprintStore();
+    ? {
+        version: options.fingerprints.version,
+        entries: { ...options.fingerprints.entries },
+      }
+    : createEmptyFingerprintStore()
 
-  const hashLimit = normalizeConcurrency(options.concurrency?.hash, DEFAULT_HASH_CONCURRENCY);
-  const decodeLimit = normalizeConcurrency(options.concurrency?.decode, DEFAULT_DECODE_CONCURRENCY);
+  const hashLimit = normalizeConcurrency(options.concurrency?.hash, DEFAULT_HASH_CONCURRENCY)
+  const decodeLimit = normalizeConcurrency(options.concurrency?.decode, DEFAULT_DECODE_CONCURRENCY)
 
-  let reused = 0;
-  let computed = 0;
+  let reused = 0
+  let computed = 0
 
   /** 取可复用的条目；forceRehash 或失效时返回 null */
   const reusableEntry = (asset: AssetInfo): IAssetFingerprint | null => {
-    if (forceRehash) return null;
-    const entry = fingerprints.entries[asset.name];
-    return isFingerprintValid(entry, asset) ? entry! : null;
-  };
+    if (forceRehash) return null
+    const entry = fingerprints.entries[asset.name]
+    return isFingerprintValid(entry, asset) ? entry! : null
+  }
 
   // 1. 过滤有效常规资源
-  const validAssets = assets.filter(a => !a.isDir && !a.isOriginal);
+  const validAssets = assets.filter((a) => !a.isDir && !a.isOriginal)
 
   // -------------------------------------------------------------
   // 阶段一：按文件大小初筛，快速排重
@@ -391,12 +407,12 @@ export async function scanDuplicates(
     current: 0,
     total: validAssets.length,
     message: t('scan.groupingMessage'),
-  });
+  })
 
-  const sizeCandidatesMap = groupBySize(validAssets);
-  const candidateAssets: AssetInfo[] = [];
+  const sizeCandidatesMap = groupBySize(validAssets)
+  const candidateAssets: AssetInfo[] = []
   for (const list of sizeCandidatesMap.values()) {
-    candidateAssets.push(...list);
+    candidateAssets.push(...list)
   }
 
   if (abortSignal.aborted) {
@@ -404,8 +420,11 @@ export async function scanDuplicates(
       exactGroups: [],
       similarGroups: [],
       fingerprints,
-      stats: { reused, computed },
-    };
+      stats: {
+        reused,
+        computed,
+      },
+    }
   }
 
   // -------------------------------------------------------------
@@ -416,41 +435,52 @@ export async function scanDuplicates(
     current: 0,
     total: candidateAssets.length,
     message: t('scan.hashingStartMessage', { n: candidateAssets.length }),
-  });
+  })
 
-  const exactClusters = new Map<string, AssetInfo[]>(); // hash -> assets
+  const exactClusters = new Map<string, AssetInfo[]>() // hash -> assets
 
   const hashResults = await mapWithConcurrency(
     candidateAssets,
     hashLimit,
     async (asset) => {
-      const cached = reusableEntry(asset);
+      const cached = reusableEntry(asset)
       if (cached?.sha256) {
-        reused++;
-        return { asset, hash: cached.sha256 };
+        reused++
+        return {
+          asset,
+          hash: cached.sha256,
+        }
       }
       try {
-        const blob = await readAssetFile(asset.name);
+        const blob = await readAssetFile(asset.name)
         if (blob) {
-          const hash = await computeFileHash(blob);
+          const hash = await computeFileHash(blob)
           // 无有效缓存（文件已变或首次扫描）：整体替换，绝不合并旧字段，
           // 否则留下陈旧的 sha256/dHash；
           // 有有效缓存但缺 sha256（此前只算过 dHash）：内容未变，合并保住已有字段，
           // 避免阶段三被迫重新解码整图重算 dHash
           fingerprints.entries[asset.name] = cached
-            ? { ...cached, size: asset.size, updated: asset.updated, sha256: hash }
+            ? {
+                ...cached,
+                size: asset.size,
+                updated: asset.updated,
+                sha256: hash,
+              }
             : {
-              size: asset.size,
-              updated: asset.updated,
-              sha256: hash,
-            };
-          computed++;
-          return { asset, hash };
+                size: asset.size,
+                updated: asset.updated,
+                sha256: hash,
+              }
+          computed++
+          return {
+            asset,
+            hash,
+          }
         }
       } catch (e) {
-        warn(`[deduplicate] 读取文件 ${asset.name} 计算哈希失败:`, e);
+        warn(`[deduplicate] 读取文件 ${asset.name} 计算哈希失败:`, e)
       }
-      return null;
+      return null
     },
     {
       abortSignal,
@@ -460,44 +490,57 @@ export async function scanDuplicates(
           phase: 'hashing',
           current: done,
           total,
-          message: t('scan.hashingProgressMessage', { reused, computed, done, total }),
-        });
+          message: t('scan.hashingProgressMessage', {
+            reused,
+            computed,
+            done,
+            total,
+          }),
+        })
       }),
-    }
-  );
+    },
+  )
 
   // 按原始顺序归并，保证分组输出不随并发完成顺序抖动。
   // 池中止时未认领的位置是空洞，出错的位置是 undefined，两者均由 !item 跳过。
   for (const item of hashResults) {
-    if (!item) continue;
+    if (!item) continue
     if (!exactClusters.has(item.hash)) {
-      exactClusters.set(item.hash, []);
+      exactClusters.set(item.hash, [])
     }
-    exactClusters.get(item.hash)!.push(item.asset);
+    exactClusters.get(item.hash)!.push(item.asset)
   }
 
   // 中止检查前移：必须在构建 exactGroups 之前。否则中止时会返回"部分分组"，
   // 返回契约不统一（弹窗本就以 if (!aborted) 守卫，故无行为损失）。
   if (abortSignal.aborted) {
-    return { exactGroups: [], similarGroups: [], fingerprints, stats: { reused, computed } };
+    return {
+      exactGroups: [],
+      similarGroups: [],
+      fingerprints,
+      stats: {
+        reused,
+        computed,
+      },
+    }
   }
 
   // 构建精确重复组
-  const exactGroups: IDuplicateGroup[] = [];
-  const exactMatchedAssetNames = new Set<string>();
+  const exactGroups: IDuplicateGroup[] = []
+  const exactMatchedAssetNames = new Set<string>()
 
   for (const [hash, cluster] of exactClusters.entries()) {
     if (cluster.length >= 2) {
-      const items: IDuplicateItem[] = cluster.map(asset => ({
+      const items: IDuplicateItem[] = cluster.map((asset) => ({
         asset,
         hash,
         score: scoreAssetCandidate(asset),
         isCanonical: false,
-      }));
+      }))
 
-      exactGroups.push(buildDuplicateGroup('exact', items, 1.0));
+      exactGroups.push(buildDuplicateGroup('exact', items, 1.0))
       for (const item of items) {
-        exactMatchedAssetNames.add(item.asset.name);
+        exactMatchedAssetNames.add(item.asset.name)
       }
     }
   }
@@ -506,23 +549,23 @@ export async function scanDuplicates(
   // 阶段三：对图片资源异步计算感知哈希 (dHash) 与视觉相似比对
   // -------------------------------------------------------------
   const imageAssets = validAssets.filter(
-    a => isImageFile(a.name) && !exactMatchedAssetNames.has(a.name)
-  );
+    (a) => isImageFile(a.name) && !exactMatchedAssetNames.has(a.name),
+  )
 
   onProgress({
     phase: 'perceptual',
     current: 0,
     total: imageAssets.length,
     message: t('scan.perceptualStartMessage', { n: imageAssets.length }),
-  });
+  })
 
   const featureResults = await mapWithConcurrency(
     imageAssets,
     decodeLimit,
     async (asset) => {
-      const cached = reusableEntry(asset);
+      const cached = reusableEntry(asset)
       if (cached?.dHash) {
-        reused++;
+        reused++
         return {
           asset,
           dHash: cached.dHash,
@@ -531,15 +574,15 @@ export async function scanDuplicates(
           // score 必须每次重算：它依赖 refCount/docCount/isReEditable，
           // 这些会在文件字节完全不变的情况下变化
           score: scoreAssetCandidate(asset, cached.width || 0, cached.height || 0),
-        };
+        }
       }
       try {
-        const blob = await readAssetFile(asset.name);
+        const blob = await readAssetFile(asset.name)
         if (blob) {
-          const feature = await computeImageDHash(blob);
+          const feature = await computeImageDHash(blob)
           if (feature) {
-            const prev = fingerprints.entries[asset.name];
-            const prevValid = !forceRehash && isFingerprintValid(prev, asset);
+            const prev = fingerprints.entries[asset.name]
+            const prevValid = !forceRehash && isFingerprintValid(prev, asset)
             fingerprints.entries[asset.name] = {
               size: asset.size,
               updated: asset.updated,
@@ -549,21 +592,21 @@ export async function scanDuplicates(
               dHash: feature.dHash,
               width: feature.width,
               height: feature.height,
-            };
-            computed++;
+            }
+            computed++
             return {
               asset,
               dHash: feature.dHash,
               width: feature.width,
               height: feature.height,
               score: scoreAssetCandidate(asset, feature.width, feature.height),
-            };
+            }
           }
         }
       } catch (e) {
-        warn(`[deduplicate] 提取图片特征 ${asset.name} 失败:`, e);
+        warn(`[deduplicate] 提取图片特征 ${asset.name} 失败:`, e)
       }
-      return null;
+      return null
     },
     {
       abortSignal,
@@ -573,72 +616,96 @@ export async function scanDuplicates(
           phase: 'perceptual',
           current: done,
           total,
-          message: t('scan.perceptualProgressMessage', { reused, computed, done, total }),
-        });
+          message: t('scan.perceptualProgressMessage', {
+            reused,
+            computed,
+            done,
+            total,
+          }),
+        })
       }),
-    }
-  );
+    },
+  )
 
   // 保序收集：imageFeatures 的构建顺序影响聚类输出，须与 imageAssets 一致
   const imageFeatures: IImageFeature[] = featureResults.filter(
-    (f): f is IImageFeature => f !== null
-  );
+    (f): f is IImageFeature => f !== null,
+  )
 
   // 中止检查（阶段三池返回后）：与 Task 5 循环内中止返回的形状一致——
   // 保留已构建的 exactGroups，similarGroups 置空，且不得裁剪（资源集合不完整）
   if (abortSignal.aborted) {
-    return { exactGroups, similarGroups: [], fingerprints, stats: { reused, computed } };
+    return {
+      exactGroups,
+      similarGroups: [],
+      fingerprints,
+      stats: {
+        reused,
+        computed,
+      },
+    }
   }
 
   // 使用并查集 (Disjoint Set) 将汉明距离满足阈值的图片聚类为疑似相似组
-  const { clusters, pairSimilarity } = clusterBySimilarity(imageFeatures, minSimilarity);
+  const {
+    clusters,
+    pairSimilarity,
+  } = clusterBySimilarity(imageFeatures, minSimilarity)
 
-  const similarGroups: IDuplicateGroup[] = [];
+  const similarGroups: IDuplicateGroup[] = []
 
   for (const cluster of clusters) {
     if (cluster.length >= 2) {
-      const items: IDuplicateItem[] = cluster.map(feat => ({
+      const items: IDuplicateItem[] = cluster.map((feat) => ({
         asset: feat.asset,
         dHash: feat.dHash,
         width: feat.width,
         height: feat.height,
         score: feat.score,
         isCanonical: false,
-      }));
+      }))
 
       // 计算平均相似度（union 阶段已算过的对直接查缓存，避免 O(n²) 重复感知比对）
-      let simSum = 0;
-      let pairCount = 0;
+      let simSum = 0
+      let pairCount = 0
       for (let a = 0; a < cluster.length; a++) {
         for (let b = a + 1; b < cluster.length; b++) {
-          const key = dHashPairKey(cluster[a].dHash, cluster[b].dHash);
-          let sim = pairSimilarity.get(key);
+          const key = dHashPairKey(cluster[a].dHash, cluster[b].dHash)
+          let sim = pairSimilarity.get(key)
           if (sim === undefined) {
-            sim = calculateDHashSimilarity(cluster[a].dHash, cluster[b].dHash);
-            pairSimilarity.set(key, sim);
+            sim = calculateDHashSimilarity(cluster[a].dHash, cluster[b].dHash)
+            pairSimilarity.set(key, sim)
           }
-          simSum += sim;
-          pairCount++;
+          simSum += sim
+          pairCount++
         }
       }
-      const avgSimilarity = pairCount > 0 ? simSum / pairCount : minSimilarity;
+      const avgSimilarity = pairCount > 0 ? simSum / pairCount : minSimilarity
 
-      similarGroups.push(buildDuplicateGroup('similar', items, Math.round(avgSimilarity * 100) / 100));
+      similarGroups.push(buildDuplicateGroup('similar', items, Math.round(avgSimilarity * 100) / 100))
     }
   }
 
   // 裁剪只在完整扫描后执行：中止时资源集合可能不完整，
   // 按不完整集合删除条目会误伤有效指纹
-  pruneFingerprintStore(fingerprints, new Set(validAssets.map((a) => a.name)));
+  pruneFingerprintStore(fingerprints, new Set(validAssets.map((a) => a.name)))
 
   onProgress({
     phase: 'done',
     current: validAssets.length,
     total: validAssets.length,
     message: t('scan.doneMessage'),
-  });
+  })
 
-  return { exactGroups, similarGroups, fingerprints, stats: { reused, computed } };
+  return {
+    exactGroups,
+    similarGroups,
+    fingerprints,
+    stats: {
+      reused,
+      computed,
+    },
+  }
 }
 
 
@@ -646,18 +713,18 @@ export async function scanDuplicates(
 // -------------------------------------------------------------
 // 持久化存储相关
 // -------------------------------------------------------------
-export const DEDUP_CACHE_FILE = 'deduplicate-cache.json';
-export const DEDUP_LOCAL_STORAGE_KEY = 'siyuan_assets_dedup_cache';
+export const DEDUP_CACHE_FILE = 'deduplicate-cache.json'
+export const DEDUP_LOCAL_STORAGE_KEY = 'siyuan_assets_dedup_cache'
 
 /** 分组缓存的 schema 版本。指纹文件另有一套独立的版本命名空间，勿混用 */
-export const DEDUP_CACHE_VERSION = 2;
+export const DEDUP_CACHE_VERSION = 2
 
 export interface IDeduplicateCache {
-  version: number; // schema 版本，必须等于 DEDUP_CACHE_VERSION，否则缓存作废
-  lastScanTime: number; // 扫描完成时间戳 (ms)
-  similarityThreshold: number; // 相似度阈值 (80 ~ 100)
-  exactGroups: IDuplicateGroup[];
-  similarGroups: IDuplicateGroup[];
+  version: number // schema 版本，必须等于 DEDUP_CACHE_VERSION，否则缓存作废
+  lastScanTime: number // 扫描完成时间戳 (ms)
+  similarityThreshold: number // 相似度阈值 (80 ~ 100)
+  exactGroups: IDuplicateGroup[]
+  similarGroups: IDuplicateGroup[]
 }
 
 /**
@@ -665,28 +732,28 @@ export interface IDeduplicateCache {
  */
 export async function saveDeduplicateCache(cache: IDeduplicateCache): Promise<boolean> {
   try {
-    const plugin = usePlugin();
+    const plugin = usePlugin()
     if (plugin && typeof plugin.saveData === 'function') {
-      await plugin.saveData(DEDUP_CACHE_FILE, cache);
-      log(`[deduplicate] 成功持久化保存比对数据到 ${DEDUP_CACHE_FILE}`);
-      return true;
+      await plugin.saveData(DEDUP_CACHE_FILE, cache)
+      log(`[deduplicate] 成功持久化保存比对数据到 ${DEDUP_CACHE_FILE}`)
+      return true
     }
   } catch (e) {
-    warn('[deduplicate] plugin.saveData cache error:', e);
+    warn('[deduplicate] plugin.saveData cache error:', e)
   }
 
   // 保底 localStorage 存储
   try {
     if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(DEDUP_LOCAL_STORAGE_KEY, JSON.stringify(cache));
-      log(`[deduplicate] 成功保存比对数据到 localStorage`);
-      return true;
+      localStorage.setItem(DEDUP_LOCAL_STORAGE_KEY, JSON.stringify(cache))
+      log(`[deduplicate] 成功保存比对数据到 localStorage`)
+      return true
     }
   } catch (e) {
-    warn('[deduplicate] localStorage cache error:', e);
+    warn('[deduplicate] localStorage cache error:', e)
   }
 
-  return false;
+  return false
 }
 
 /**
@@ -694,48 +761,48 @@ export async function saveDeduplicateCache(cache: IDeduplicateCache): Promise<bo
  */
 export async function loadDeduplicateCache(): Promise<IDeduplicateCache | null> {
   try {
-    const plugin = usePlugin();
+    const plugin = usePlugin()
     if (plugin && typeof plugin.loadData === 'function') {
-      const data = await plugin.loadData(DEDUP_CACHE_FILE);
+      const data = await plugin.loadData(DEDUP_CACHE_FILE)
       if (data) {
-        const parsed = typeof data === 'string' ? JSON.parse(data) : data;
+        const parsed = typeof data === 'string' ? JSON.parse(data) : data
         if (
-          parsed &&
-          parsed.version === DEDUP_CACHE_VERSION &&
-          Array.isArray(parsed.exactGroups) &&
-          Array.isArray(parsed.similarGroups)
+          parsed
+          && parsed.version === DEDUP_CACHE_VERSION
+          && Array.isArray(parsed.exactGroups)
+          && Array.isArray(parsed.similarGroups)
         ) {
-          log(`[deduplicate] 成功从 ${DEDUP_CACHE_FILE} 加载缓存比对数据`);
-          return parsed as IDeduplicateCache;
+          log(`[deduplicate] 成功从 ${DEDUP_CACHE_FILE} 加载缓存比对数据`)
+          return parsed as IDeduplicateCache
         }
       }
     }
   } catch (e) {
-    warn('[deduplicate] plugin.loadData cache error:', e);
+    warn('[deduplicate] plugin.loadData cache error:', e)
   }
 
   // 保底从 localStorage 读取
   try {
     if (typeof localStorage !== 'undefined') {
-      const item = localStorage.getItem(DEDUP_LOCAL_STORAGE_KEY);
+      const item = localStorage.getItem(DEDUP_LOCAL_STORAGE_KEY)
       if (item) {
-        const parsed = JSON.parse(item);
+        const parsed = JSON.parse(item)
         if (
-          parsed &&
-          parsed.version === DEDUP_CACHE_VERSION &&
-          Array.isArray(parsed.exactGroups) &&
-          Array.isArray(parsed.similarGroups)
+          parsed
+          && parsed.version === DEDUP_CACHE_VERSION
+          && Array.isArray(parsed.exactGroups)
+          && Array.isArray(parsed.similarGroups)
         ) {
-          log(`[deduplicate] 成功从 localStorage 加载缓存比对数据`);
-          return parsed as IDeduplicateCache;
+          log(`[deduplicate] 成功从 localStorage 加载缓存比对数据`)
+          return parsed as IDeduplicateCache
         }
       }
     }
   } catch (e) {
-    warn('[deduplicate] localStorage load error:', e);
+    warn('[deduplicate] localStorage load error:', e)
   }
 
-  return null;
+  return null
 }
 
 /**
@@ -743,20 +810,20 @@ export async function loadDeduplicateCache(): Promise<IDeduplicateCache | null> 
  */
 export async function clearDeduplicateCache(): Promise<boolean> {
   try {
-    const plugin = usePlugin();
+    const plugin = usePlugin()
     if (plugin && typeof plugin.removeData === 'function') {
-      await plugin.removeData(DEDUP_CACHE_FILE);
+      await plugin.removeData(DEDUP_CACHE_FILE)
     }
   } catch (e) {}
 
   try {
     if (typeof localStorage !== 'undefined') {
-      localStorage.removeItem(DEDUP_LOCAL_STORAGE_KEY);
+      localStorage.removeItem(DEDUP_LOCAL_STORAGE_KEY)
     }
-    return true;
+    return true
   } catch (e) {}
 
-  return false;
+  return false
 }
 
 export interface BatchMergeConfirmInput {
@@ -775,14 +842,14 @@ export interface BatchMergeConfirmInput {
  * 统计口径：仅统计非主资源条目的引用（主资源自身引用不计入影响面）。
  */
 export function buildBatchMergeConfirmMessage(input: BatchMergeConfirmInput): string {
-  let totalRefs = 0;
-  const allDocIds = new Set<string>();
+  let totalRefs = 0
+  const allDocIds = new Set<string>()
   for (const g of input.groups) {
     for (const it of g.items) {
       if (it.asset.name !== g.canonicalAssetName) {
-        totalRefs += it.asset.references?.length || 0;
+        totalRefs += it.asset.references?.length || 0
         for (const r of it.asset.references || []) {
-          if (r.root_id) allDocIds.add(r.root_id);
+          if (r.root_id) allDocIds.add(r.root_id)
         }
       }
     }
@@ -798,5 +865,5 @@ export function buildBatchMergeConfirmMessage(input: BatchMergeConfirmInput): st
     '',
     input.isSimilarMode ? t('dedup.batchWarnSimilar') : t('dedup.batchWarnExact'),
     t('dedup.batchCheckConfirm'),
-  ].join('\n');
+  ].join('\n')
 }

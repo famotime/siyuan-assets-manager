@@ -5,8 +5,8 @@
 import { t } from '@/i18n'
 
 export interface ImageEditorToolItem {
-  key: string;
-  icon: string;
+  key: string
+  icon: string
 }
 
 export const ALL_IMAGE_EDITOR_TOOLS: ImageEditorToolItem[] = [
@@ -66,14 +66,14 @@ export const ALL_IMAGE_EDITOR_TOOLS: ImageEditorToolItem[] = [
     key: 'annotation',
     icon: `<svg viewBox="0 0 24 24" width="16" height="16"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M10 4.5H21 M10 9.5H21 M10 14.5H21 M10 19.5H21"/><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M3 14.5H6V16L3 19V19.5H6"/><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M3.5 5.5L4.5 4.5V9.5 M4.5 9.5H3.5 M4.5 9.5H5.5"/></svg>`,
   },
-];
+]
 
 /**
  * 工具显示名（走 i18n 词条 tool.*）。
  * 必须在使用时调用，不能在模块顶层求值（模块加载早于插件初始化）。
  */
 export function getEditorToolLabel(key: string): string {
-  return t(`tool.${key}`);
+  return t(`tool.${key}`)
 }
 
 export const DEFAULT_IMAGE_EDITOR_TOOLS: string[] = [
@@ -89,4 +89,4 @@ export const DEFAULT_IMAGE_EDITOR_TOOLS: string[] = [
   'text',
   'mosaic',
   'annotation',
-];
+]

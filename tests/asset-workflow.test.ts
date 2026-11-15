@@ -1,18 +1,30 @@
-import { describe, expect, it, vi } from 'vitest'
-import {
-  executeSaveEditedAssetWorkflow,
-  executeRenameAssetWorkflow,
-  type SaveEditedWorkflowDeps,
-  type RenameWorkflowDeps,
+import type {
+  RenameWorkflowDeps,
+  SaveEditedWorkflowDeps,
 } from '../src/utils/asset-workflow'
 import type { AssetInfo } from '../src/utils/siyuan-db'
+import {
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest'
+import {
+  executeRenameAssetWorkflow,
+  executeSaveEditedAssetWorkflow,
+
+
+} from '../src/utils/asset-workflow'
 
 describe('asset workflow', () => {
   it('executes save edited workflow for first-time edit, archives original and saves metadata', async () => {
     const saveAssetFile = vi.fn().mockResolvedValue(undefined)
     const getAssetInfoByName = vi.fn().mockResolvedValue({
       name: 'foo.png',
-      references: [{ id: 'block-1', root_id: 'doc-1' }],
+      references: [{
+        id: 'block-1',
+        root_id: 'doc-1',
+      }],
     })
     const replaceAssetInBlocks = vi.fn().mockResolvedValue(undefined)
     const readAssetFile = vi.fn().mockResolvedValue(new Blob(['original-bytes']))
@@ -42,7 +54,10 @@ describe('asset workflow', () => {
         vectorData: { objects: [{ type: 'rect' }] },
         isReEditMode: false,
         originalStoragePath: '',
-        originalSize: { width: 800, height: 600 },
+        originalSize: {
+          width: 800,
+          height: 600,
+        },
         promptOnDeleteOriginal: true,
         onConfirmDelete: async () => true,
       },
@@ -51,11 +66,17 @@ describe('asset workflow', () => {
 
     expect(result.success).toBe(true)
     expect(result.newName).toContain('foo_edited_')
-    expect(result.references).toEqual([{ id: 'block-1', root_id: 'doc-1' }])
+    expect(result.references).toEqual([{
+      id: 'block-1',
+      root_id: 'doc-1',
+    }])
     expect(result.updated).toBeGreaterThan(0)
     expect(saveAssetFile).toHaveBeenCalledTimes(1)
     expect(replaceAssetInBlocks).toHaveBeenCalledWith(
-      [{ id: 'block-1', root_id: 'doc-1' }],
+      [{
+        id: 'block-1',
+        root_id: 'doc-1',
+      }],
       'foo.png',
       result.newName,
     )
@@ -77,7 +98,10 @@ describe('asset workflow', () => {
     const saveAssetFile = vi.fn().mockResolvedValue(undefined)
     const getAssetInfoByName = vi.fn().mockResolvedValue({
       name: 'foo_edited_123.png',
-      references: [{ id: 'block-1', root_id: 'doc-1' }],
+      references: [{
+        id: 'block-1',
+        root_id: 'doc-1',
+      }],
     })
     const replaceAssetInBlocks = vi.fn().mockResolvedValue(undefined)
     const readAssetFile = vi.fn()
@@ -107,7 +131,10 @@ describe('asset workflow', () => {
         vectorData: { objects: [] },
         isReEditMode: true,
         originalStoragePath: 'storage/petal/siyuan-assets-manager/originals/foo_orig.png',
-        originalSize: { width: 800, height: 600 },
+        originalSize: {
+          width: 800,
+          height: 600,
+        },
         promptOnDeleteOriginal: false,
       },
       deps,
@@ -133,7 +160,10 @@ describe('asset workflow', () => {
       version: 1,
       originalStoragePath: 'storage/petal/siyuan-assets-manager/originals/old.png',
       renderedAssetName: 'old.png',
-      canvasSize: { width: 800, height: 600 },
+      canvasSize: {
+        width: 800,
+        height: 600,
+      },
       compressed: false,
       vectorData: { objects: [] },
       updatedAt: 100,
@@ -143,7 +173,10 @@ describe('asset workflow', () => {
       version: 1,
       originalStoragePath: 'storage/petal/siyuan-assets-manager/originals/old.png',
       renderedAssetName: 'old.png',
-      canvasSize: { width: 800, height: 600 },
+      canvasSize: {
+        width: 800,
+        height: 600,
+      },
       compressed: false,
       vectorData: { objects: [] },
       updatedAt: 100,
@@ -156,7 +189,14 @@ describe('asset workflow', () => {
       size: 100,
       updated: Date.now(),
       isDir: false,
-      references: [{ id: 'block-1', root_id: 'doc-1', box: '', content: '', markdown: '', path: '' }],
+      references: [{
+        id: 'block-1',
+        root_id: 'doc-1',
+        box: '',
+        content: '',
+        markdown: '',
+        path: '',
+      }],
       refCount: 1,
       docCount: 1,
       isReEditable: true,

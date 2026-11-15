@@ -2,7 +2,7 @@ import {
   countAssetOccurrences,
   replaceAssetInMarkdown,
   replaceAssetInMarkdownLimited,
-} from './asset-markdown';
+} from './asset-markdown'
 
 /**
  * 引用逆向还原的决策层。
@@ -19,12 +19,12 @@ import {
  *   由调用方如实上报跳过原因，绝不猜测。
  */
 
-export type RestoreMode = 'exact' | 'approximate' | 'skip';
+export type RestoreMode = 'exact' | 'approximate' | 'skip'
 
 export interface IRestoreResult {
   /** 还原后的文本；`skip` 时与传入的 current 完全一致 */
-  text: string;
-  mode: RestoreMode;
+  text: string
+  mode: RestoreMode
 }
 
 /**
@@ -36,39 +36,62 @@ export interface IRestoreResult {
  * @param canonicalName 合并后保留的主资源名（当前文本中出现的名字）
  */
 export function restoreAssetReference(params: {
-  current: string;
-  original?: string;
-  redundantName: string;
-  canonicalName: string;
+  current: string
+  original?: string
+  redundantName: string
+  canonicalName: string
 }): IRestoreResult {
-  const { current, original, redundantName, canonicalName } = params;
+  const {
+    current,
+    original,
+    redundantName,
+    canonicalName,
+  } = params
 
   if (!current || !redundantName || !canonicalName || redundantName === canonicalName) {
-    return { text: current, mode: 'skip' };
+    return {
+      text: current,
+      mode: 'skip',
+    }
   }
 
   // 当前值已不含主图引用 ⇒ 用户已改走别的图或删掉，安全跳过
-  if (0 === countAssetOccurrences(current, canonicalName)) {
-    return { text: current, mode: 'skip' };
+  if (countAssetOccurrences(current, canonicalName) === 0) {
+    return {
+      text: current,
+      mode: 'skip',
+    }
   }
 
   if (typeof original !== 'string' || !original) {
     // 旧日志（无快照）：保持历史行为按名全局替换，但如实标记为近似还原
-    return { text: replaceAssetInMarkdown(current, canonicalName, redundantName), mode: 'approximate' };
+    return {
+      text: replaceAssetInMarkdown(current, canonicalName, redundantName),
+      mode: 'approximate',
+    }
   }
 
   // 快照里没有这个冗余图 ⇒ 本次合并根本没改过这处 markdown（例如引用只落在块属性里），
   // 本次回退与它无关，必须跳过而不是记成"精确还原"
-  const limit = countAssetOccurrences(original, redundantName);
+  const limit = countAssetOccurrences(original, redundantName)
   if (limit <= 0) {
-    return { text: current, mode: 'skip' };
+    return {
+      text: current,
+      mode: 'skip',
+    }
   }
 
   // 快照经正向变换后与当前值一致 ⇒ 合并后未被编辑，可整段精确还原
   if (current === replaceAssetInMarkdown(original, redundantName, canonicalName)) {
-    return { text: original, mode: 'exact' };
+    return {
+      text: original,
+      mode: 'exact',
+    }
   }
 
   // 已被编辑过 ⇒ 按快照中该冗余图的出现处数限量改回
-  return { text: replaceAssetInMarkdownLimited(current, canonicalName, redundantName, limit), mode: 'approximate' };
+  return {
+    text: replaceAssetInMarkdownLimited(current, canonicalName, redundantName, limit),
+    mode: 'approximate',
+  }
 }

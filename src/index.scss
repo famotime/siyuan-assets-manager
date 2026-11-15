@@ -396,7 +396,7 @@ html[data-theme-mode="dark"] {
     border-color: var(--b3-theme-on-surface-light);
     color: var(--b3-theme-on-surface);
 
-    &:hover { 
+    &:hover {
       background-color: var(--b3-theme-surface-lighter);
       color: var(--b3-theme-on-background);
     }
@@ -439,9 +439,9 @@ html[data-theme-mode="dark"] {
     align-items: center;
     flex-shrink: 0;
 
-    h3 { 
-      margin: 0; 
-      font-size: $font-size-lg; 
+    h3 {
+      margin: 0;
+      font-size: $font-size-lg;
       color: var(--b3-theme-on-background);
     }
   }

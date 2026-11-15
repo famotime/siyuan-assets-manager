@@ -1,4 +1,8 @@
-import { describe, expect, it } from 'vitest'
+import {
+  describe,
+  expect,
+  it,
+} from 'vitest'
 import { usePlugin } from '../src/utils/plugin-context'
 
 describe('plugin context', () => {

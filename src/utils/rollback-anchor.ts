@@ -1,5 +1,6 @@
-import { getChildBlocks, type IChildBlock } from '../api';
-import { warn } from './logger';
+import type { IChildBlock } from '../api'
+import { getChildBlocks } from '../api'
+import { warn } from './logger'
 
 /**
  * 引用回退的位置锚点。
@@ -20,53 +21,53 @@ import { warn } from './logger';
 
 /** 受影响块在删除前的位置锚点（随删除日志持久化） */
 export interface IBlockAnchor {
-  id: string;
-  root_id?: string;
-  parent_id?: string;
+  id: string
+  root_id?: string
+  parent_id?: string
   /** 真实的前一个兄弟块 ID */
-  previous_id?: string;
+  previous_id?: string
   /** 真实的后一个兄弟块 ID */
-  next_id?: string;
+  next_id?: string
   /** 在父块直接子块列表中的序号 */
-  child_index?: number;
+  child_index?: number
   /** 在文档根块直接子块列表中的序号（父块被级联清理后用于再锚定） */
-  root_index?: number;
+  root_index?: number
 }
 
 /** 一次回退插入的候选锚点；`degraded` 表示未能按原始相邻块精确还原 */
 export interface IInsertAnchorPlan {
-  previousID?: string;
-  nextID?: string;
-  parentID?: string;
-  degraded: boolean;
+  previousID?: string
+  nextID?: string
+  parentID?: string
+  degraded: boolean
 }
 
 /** 容器子块查询缓存：同一批删除/回退中相同容器只查一次内核 */
-export type ChildBlocksCache = Map<string, IChildBlock[] | null>;
+export type ChildBlocksCache = Map<string, IChildBlock[] | null>
 
 export function createChildBlocksCache(): ChildBlocksCache {
-  return new Map();
+  return new Map()
 }
 
 async function loadChildBlocks(
   containerId: string | undefined,
-  cache: ChildBlocksCache
+  cache: ChildBlocksCache,
 ): Promise<IChildBlock[] | null> {
-  if (!containerId) return null;
+  if (!containerId) return null
   if (cache.has(containerId)) {
-    return cache.get(containerId) as IChildBlock[] | null;
+    return cache.get(containerId) as IChildBlock[] | null
   }
 
-  let children: IChildBlock[] | null = null;
+  let children: IChildBlock[] | null = null
   try {
-    children = await getChildBlocks(containerId);
+    children = await getChildBlocks(containerId)
   } catch (e) {
-    warn(`[rollback-anchor] 查询容器 [${containerId}] 直接子块失败:`, e);
-    children = null;
+    warn(`[rollback-anchor] 查询容器 [${containerId}] 直接子块失败:`, e)
+    children = null
   }
 
-  cache.set(containerId, children);
-  return children;
+  cache.set(containerId, children)
+  return children
 }
 
 /**
@@ -74,51 +75,51 @@ async function loadChildBlocks(
  * 内核接口不可用时仅保留 `id / root_id / parent_id`，由回退期的降级链兜底。
  */
 export async function captureBlockAnchors(
-  blocks: ReadonlyArray<{ id: string; root_id?: string; parent_id?: string }>,
-  cache: ChildBlocksCache = createChildBlocksCache()
+  blocks: ReadonlyArray<{ id: string, root_id?: string, parent_id?: string }>,
+  cache: ChildBlocksCache = createChildBlocksCache(),
 ): Promise<IBlockAnchor[]> {
-  const anchors: IBlockAnchor[] = [];
+  const anchors: IBlockAnchor[] = []
 
   for (const block of blocks) {
-    if (!block || !block.id) continue;
+    if (!block || !block.id) continue
 
     const anchor: IBlockAnchor = {
       id: block.id,
       root_id: block.root_id,
       parent_id: block.parent_id,
-    };
+    }
 
-    const parentChildren = await loadChildBlocks(block.parent_id, cache);
+    const parentChildren = await loadChildBlocks(block.parent_id, cache)
     if (parentChildren) {
-      const index = parentChildren.findIndex((child) => child.id === block.id);
-      if (0 <= index) {
-        anchor.child_index = index;
-        if (0 < index) {
-          anchor.previous_id = parentChildren[index - 1].id;
+      const index = parentChildren.findIndex((child) => child.id === block.id)
+      if (index >= 0) {
+        anchor.child_index = index
+        if (index > 0) {
+          anchor.previous_id = parentChildren[index - 1].id
         }
         if (index + 1 < parentChildren.length) {
-          anchor.next_id = parentChildren[index + 1].id;
+          anchor.next_id = parentChildren[index + 1].id
         }
       }
     }
 
     if (block.root_id && block.root_id !== block.parent_id) {
-      const rootChildren = await loadChildBlocks(block.root_id, cache);
+      const rootChildren = await loadChildBlocks(block.root_id, cache)
       if (rootChildren) {
-        const rootIndex = rootChildren.findIndex((child) => child.id === block.id);
-        if (0 <= rootIndex) {
-          anchor.root_index = rootIndex;
+        const rootIndex = rootChildren.findIndex((child) => child.id === block.id)
+        if (rootIndex >= 0) {
+          anchor.root_index = rootIndex
         }
       }
     } else if (typeof anchor.child_index === 'number') {
       // 父块即文档根块：两级序号一致，避免重复请求内核
-      anchor.root_index = anchor.child_index;
+      anchor.root_index = anchor.child_index
     }
 
-    anchors.push(anchor);
+    anchors.push(anchor)
   }
 
-  return anchors;
+  return anchors
 }
 
 /**
@@ -130,23 +131,39 @@ function planWithinChildren(
   anchor: IBlockAnchor,
   index: number | undefined,
   parentID: string | undefined,
-  membershipDegraded: boolean
+  membershipDegraded: boolean,
 ): IInsertAnchorPlan[] {
-  const childIds = new Set(children.map((child) => child.id));
+  const childIds = new Set(children.map((child) => child.id))
 
   if (anchor.previous_id && childIds.has(anchor.previous_id)) {
-    return [{ previousID: anchor.previous_id, parentID, degraded: membershipDegraded }];
+    return [{
+      previousID: anchor.previous_id,
+      parentID,
+      degraded: membershipDegraded,
+    }]
   }
   if (anchor.next_id && childIds.has(anchor.next_id)) {
-    return [{ nextID: anchor.next_id, parentID, degraded: membershipDegraded }];
+    return [{
+      nextID: anchor.next_id,
+      parentID,
+      degraded: membershipDegraded,
+    }]
   }
 
   // 序号仍在范围内则插到该子块之前；越界（兄弟变少）则追加到容器末尾，
   // 绝不使用裸 parentID —— 那会被内核 PrependChild 到容器首位。
-  if (typeof index === 'number' && 0 <= index && index < children.length) {
-    return [{ nextID: children[index].id, parentID, degraded: true }];
+  if (typeof index === 'number' && index >= 0 && index < children.length) {
+    return [{
+      nextID: children[index].id,
+      parentID,
+      degraded: true,
+    }]
   }
-  return [{ previousID: children[children.length - 1].id, parentID, degraded: true }];
+  return [{
+    previousID: children[children.length - 1].id,
+    parentID,
+    degraded: true,
+  }]
 }
 
 /**
@@ -161,48 +178,65 @@ function planWithinChildren(
  */
 export async function planInsertAnchors(
   anchor: IBlockAnchor,
-  cache: ChildBlocksCache = createChildBlocksCache()
+  cache: ChildBlocksCache = createChildBlocksCache(),
 ): Promise<IInsertAnchorPlan[]> {
-  const parentId = anchor.parent_id;
-  const rootId = anchor.root_id;
-  const plans: IInsertAnchorPlan[] = [];
+  const parentId = anchor.parent_id
+  const rootId = anchor.root_id
+  const plans: IInsertAnchorPlan[] = []
 
   // 1. 原父容器仍可查：优先按真实相邻块精确还原
-  const parentChildren = await loadChildBlocks(parentId, cache);
+  const parentChildren = await loadChildBlocks(parentId, cache)
   if (parentChildren) {
-    if (0 === parentChildren.length) {
+    if (parentChildren.length === 0) {
       // 容器为空 ⇒ 回退块就是它唯一的子块，parentID 定位即原位置
-      plans.push({ parentID: parentId, degraded: false });
+      plans.push({
+        parentID: parentId,
+        degraded: false,
+      })
     } else {
-      plans.push(...planWithinChildren(parentChildren, anchor, anchor.child_index, parentId, false));
+      plans.push(...planWithinChildren(parentChildren, anchor, anchor.child_index, parentId, false))
     }
   }
 
   // 2. 文档层后备：父容器被内核级联清理（列表项/引述/超级块整块消失）时按文档序号再锚定。
   //    嵌套块记录的是父块内序号，此处只能作为近似落点，故一律标记降级。
   if (rootId && rootId !== parentId) {
-    const rootChildren = await loadChildBlocks(rootId, cache);
-    if (rootChildren && 0 < rootChildren.length) {
-      const index = typeof anchor.root_index === 'number' ? anchor.root_index : anchor.child_index;
-      plans.push(...planWithinChildren(rootChildren, anchor, index, rootId, true));
-    } else if (rootChildren && 0 === plans.length) {
-      plans.push({ parentID: rootId, degraded: false });
+    const rootChildren = await loadChildBlocks(rootId, cache)
+    if (rootChildren && rootChildren.length > 0) {
+      const index = typeof anchor.root_index === 'number' ? anchor.root_index : anchor.child_index
+      plans.push(...planWithinChildren(rootChildren, anchor, index, rootId, true))
+    } else if (rootChildren && plans.length === 0) {
+      plans.push({
+        parentID: rootId,
+        degraded: false,
+      })
     }
   }
 
   // 3. 内核接口完全不可用：沿用旧候选链逐个尝试，全部标记降级以便报告明示
-  if (0 === plans.length) {
+  if (plans.length === 0) {
     if (anchor.previous_id) {
-      plans.push({ previousID: anchor.previous_id, parentID: parentId, degraded: true });
+      plans.push({
+        previousID: anchor.previous_id,
+        parentID: parentId,
+        degraded: true,
+      })
     }
     if (anchor.next_id) {
-      plans.push({ nextID: anchor.next_id, parentID: parentId, degraded: true });
+      plans.push({
+        nextID: anchor.next_id,
+        parentID: parentId,
+        degraded: true,
+      })
     }
-    const containerId = parentId || rootId;
+    const containerId = parentId || rootId
     if (containerId) {
-      plans.push({ parentID: containerId, degraded: true });
+      plans.push({
+        parentID: containerId,
+        degraded: true,
+      })
     }
   }
 
-  return plans;
+  return plans
 }

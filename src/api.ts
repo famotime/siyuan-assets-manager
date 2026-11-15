@@ -1,27 +1,34 @@
 /**
  * SiYuan Kernel API 封装
  * 仅保留资源管家插件实际使用的核心接口
- * 
+ *
  * 详见 SiYuan API 文档: https://github.com/siyuan-note/siyuan/blob/master/API_zh_CN.md
  */
 
-import { fetchSyncPost, IWebSocketData } from "siyuan";
-import { warn } from "./utils/logger";
-import { withTimeoutRetry, type RequestGuardOptions } from "./utils/request-guard";
+import type { RequestGuardOptions } from "./utils/request-guard"
+import {
+  fetchSyncPost,
+  IWebSocketData,
+} from "siyuan"
+import { warn } from "./utils/logger"
+import {
+
+  withTimeoutRetry,
+} from "./utils/request-guard"
 
 async function request(url: string, data: any): Promise<any> {
-  const response: IWebSocketData = await fetchSyncPost(url, data);
+  const response: IWebSocketData = await fetchSyncPost(url, data)
   if (response.code !== 0) {
-    warn(`[API ${url}] 请求返回非 0 状态:`, response.msg, response);
-    return null;
+    warn(`[API ${url}] 请求返回非 0 状态:`, response.msg, response)
+    return null
   }
-  return response.data !== undefined ? response.data : {};
+  return response.data !== undefined ? response.data : {}
 }
 
 // **************************************** SQL 查询 ****************************************
 export async function sql(sqlStmt: string): Promise<any[]> {
-  const url = "/api/query/sql";
-  return request(url, { stmt: sqlStmt });
+  const url = "/api/query/sql"
+  return request(url, { stmt: sqlStmt })
 }
 
 /**
@@ -33,7 +40,7 @@ export const HEAVY_SQL_GUARD: RequestGuardOptions = {
   label: "sql-scan",
   timeoutMs: 10 * 60 * 1000,
   retries: 0,
-};
+}
 
 /**
  * readDir 默认守卫：内核对 readDir 按路径串行（ControlConcurrency），
@@ -44,94 +51,101 @@ export const READ_DIR_GUARD: RequestGuardOptions = {
   timeoutMs: 6 * 60 * 1000,
   retries: 1,
   retryDelayMs: 2000,
-};
+}
 
 export async function sqlGuarded(sqlStmt: string, guard: RequestGuardOptions = HEAVY_SQL_GUARD): Promise<any[]> {
   // code != 0 时 request 立即返回 null（非超时），直接透传给调用方按现有约定处理；
   // 只有真正的超时/网络异常才会触发守卫重试。
-  return withTimeoutRetry(() => sql(sqlStmt), guard);
+  return withTimeoutRetry(() => sql(sqlStmt), guard)
 }
 
 export async function readDirGuarded(path: string, guard: RequestGuardOptions = READ_DIR_GUARD): Promise<IResReadDir[] | null> {
-  return withTimeoutRetry(() => readDir(path), guard);
+  return withTimeoutRetry(() => readDir(path), guard)
 }
 
 // **************************************** 通知推送 ****************************************
 export async function pushMsg(msg: string, timeout: number = 7000): Promise<any> {
-  const url = "/api/notification/pushMsg";
-  return request(url, { msg, timeout });
+  const url = "/api/notification/pushMsg"
+  return request(url, {
+    msg,
+    timeout,
+  })
 }
 
 // **************************************** 文件系统 ****************************************
 export async function readDir(path: string): Promise<IResReadDir[]> {
-  const url = "/api/file/readDir";
-  return request(url, { path });
+  const url = "/api/file/readDir"
+  return request(url, { path })
 }
 
 export async function putFile(
   path: string,
   isDir: boolean = false,
-  file: any = undefined
+  file: any = undefined,
 ): Promise<any> {
-  const form = new FormData();
-  form.append("path", path);
-  form.append("isDir", isDir.toString());
-  form.append("modTime", Math.floor(Date.now() / 1000).toString());
+  const form = new FormData()
+  form.append("path", path)
+  form.append("isDir", isDir.toString())
+  form.append("modTime", Math.floor(Date.now() / 1000).toString())
   if (file) {
-    form.append("file", file);
+    form.append("file", file)
   }
-  const url = "/api/file/putFile";
-  return fetchSyncPost(url, form);
+  const url = "/api/file/putFile"
+  return fetchSyncPost(url, form)
 }
 
 export async function removeFile(path: string): Promise<any> {
-  const url = "/api/file/removeFile";
-  return request(url, { path });
+  const url = "/api/file/removeFile"
+  return request(url, { path })
 }
 
 // **************************************** 块操作 ****************************************
 export async function updateBlock(
   dataType: "markdown" | "dom",
   data: string,
-  id: BlockId
+  id: BlockId,
 ): Promise<any> {
-  const url = "/api/block/updateBlock";
-  return request(url, { dataType, data, id });
+  const url = "/api/block/updateBlock"
+  return request(url, {
+    dataType,
+    data,
+    id,
+  })
 }
 
 export async function deleteBlock(id: BlockId): Promise<any> {
-  const url = "/api/block/deleteBlock";
-  return request(url, { id });
+  const url = "/api/block/deleteBlock"
+  return request(url, { id })
 }
 
 export async function insertBlock(
   dataType: "markdown" | "dom",
   data: string,
   options: {
-    nextID?: string;
-    previousID?: string;
-    parentID?: string;
-  }
+    nextID?: string
+    previousID?: string
+    parentID?: string
+  },
 ): Promise<any> {
-  const url = "/api/block/insertBlock";
+  const url = "/api/block/insertBlock"
   return request(url, {
     dataType,
     data,
     nextID: options.nextID || "",
     previousID: options.previousID || "",
     parentID: options.parentID || "",
-  });
+  })
 }
 
 // **************************************** 子块查询 ****************************************
 
 /** `/api/block/getChildBlocks` 返回的直接子块（严格文档序） */
 export interface IChildBlock {
-  id: string;
-  type?: string;
-  subType?: string;
-  content?: string;
-  markdown?: string;
+  id: string
+  type?: string
+  subType?: string
+  content?: string
+  markdown?: string
 }
 
 /**
@@ -145,31 +159,34 @@ export interface IChildBlock {
  * @returns 子块数组；`null` 表示接口不可用或请求失败（与"容器为空数组"区分）
  */
 export async function getChildBlocks(id: string): Promise<IChildBlock[] | null> {
-  if (!id) return null;
-  const url = "/api/block/getChildBlocks";
-  const data = await request(url, { id });
-  if (!Array.isArray(data)) return null;
-  return data as IChildBlock[];
+  if (!id) return null
+  const url = "/api/block/getChildBlocks"
+  const data = await request(url, { id })
+  if (!Array.isArray(data)) return null
+  return data as IChildBlock[]
 }
 
 // **************************************** 块属性 ****************************************
 export async function getBlockAttrs(id: BlockId): Promise<{ [key: string]: string }> {
-  const url = "/api/attr/getBlockAttrs";
-  return request(url, { id });
+  const url = "/api/attr/getBlockAttrs"
+  return request(url, { id })
 }
 
 export async function setBlockAttrs(
   id: BlockId,
-  attrs: { [key: string]: string }
+  attrs: { [key: string]: string },
 ): Promise<any> {
-  const url = "/api/attr/setBlockAttrs";
-  return request(url, { id, attrs });
+  const url = "/api/attr/setBlockAttrs"
+  return request(url, {
+    id,
+    attrs,
+  })
 }
 
 // **************************************** 块详情 (Kramdown) ****************************************
-export async function getBlockKramdown(id: BlockId): Promise<{ id: string; kramdown: string } | null> {
-  const url = "/api/block/getBlockKramdown";
-  return request(url, { id });
+export async function getBlockKramdown(id: BlockId): Promise<{ id: string, kramdown: string } | null> {
+  const url = "/api/block/getBlockKramdown"
+  return request(url, { id })
 }
 
 // **************************************** 数据库事务同步 ****************************************
@@ -178,13 +195,13 @@ export async function getBlockKramdown(id: BlockId): Promise<{ id: string; kramd
  * 避免在 updateBlock 后立即进行 SQL 查库时因 3 秒批处理队列时延导致读到脏数据
  */
 export async function flushTransaction(): Promise<any> {
-  const url = "/api/sqlite/flushTransaction";
-  return request(url, {});
+  const url = "/api/sqlite/flushTransaction"
+  return request(url, {})
 }
 
 // **************************************** 笔记本 ****************************************
 export async function lsNotebooks(): Promise<IReslsNotebooks> {
-  const url = "/api/notebook/lsNotebooks";
-  return request(url, {});
+  const url = "/api/notebook/lsNotebooks"
+  return request(url, {})
 }
 

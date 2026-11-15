@@ -1,29 +1,35 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
-  calculateAnnotationShapeSize,
-  calculateDialogSize,
-  calculateAnnotationTextTop,
-  calculateTargetResolution,
-  calculateCanvasExportBounds,
-  getNonTransparentBoundingBox,
-  exportEditorCanvasDataUrl,
-  getEditorShortcutAction,
-  resetCanvasObjects,
-  captureAssetThumbnail,
+  afterEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest'
+import {
+  cleanTuiSvgArtifacts,
+  lockHostScroll,
+  removeTuiSvgArtifacts,
+  resetHostViewport,
+  unlockHostScroll,
+} from '../src/utils/host-isolation'
+import {
   adjustDataUrlResolution,
-  trimAndScaleDataUrl,
-  prepareCanvasExport,
+  calculateAnnotationShapeSize,
+  calculateAnnotationTextTop,
+  calculateCanvasExportBounds,
+  calculateDialogSize,
+  calculateTargetResolution,
+  captureAssetThumbnail,
   computeThumbnailSize,
   computeTrimTargetSize,
+  exportEditorCanvasDataUrl,
   extractDataUrlMime,
+  getEditorShortcutAction,
+  getNonTransparentBoundingBox,
+  prepareCanvasExport,
+  resetCanvasObjects,
+  trimAndScaleDataUrl,
 } from '../src/utils/image-editor'
-import {
-  resetHostViewport,
-  lockHostScroll,
-  unlockHostScroll,
-  cleanTuiSvgArtifacts,
-  removeTuiSvgArtifacts,
-} from '../src/utils/host-isolation'
 import { resolveImageEditorConstructor } from '../src/utils/tui-image-editor-bridge'
 
 /**
@@ -107,18 +113,46 @@ describe('image editor helpers', () => {
 
   describe('getEditorShortcutAction', () => {
     it('identifies Ctrl+Z or Cmd+Z as Undo', () => {
-      expect(getEditorShortcutAction({ ctrlKey: true, key: 'z' })).toEqual({ isUndo: true, isRedo: false })
-      expect(getEditorShortcutAction({ metaKey: true, key: 'Z' })).toEqual({ isUndo: true, isRedo: false })
+      expect(getEditorShortcutAction({
+        ctrlKey: true,
+        key: 'z',
+      })).toEqual({
+        isUndo: true,
+        isRedo: false,
+      })
+      expect(getEditorShortcutAction({
+        metaKey: true,
+        key: 'Z',
+      })).toEqual({
+        isUndo: true,
+        isRedo: false,
+      })
     })
 
     it('identifies Ctrl+Shift+Z / Cmd+Shift+Z or Ctrl+Y / Cmd+Y as Redo', () => {
-      expect(getEditorShortcutAction({ ctrlKey: true, shiftKey: true, key: 'z' })).toEqual({ isUndo: false, isRedo: true })
-      expect(getEditorShortcutAction({ metaKey: true, key: 'y' })).toEqual({ isUndo: false, isRedo: true })
+      expect(getEditorShortcutAction({
+        ctrlKey: true,
+        shiftKey: true,
+        key: 'z',
+      })).toEqual({
+        isUndo: false,
+        isRedo: true,
+      })
+      expect(getEditorShortcutAction({
+        metaKey: true,
+        key: 'y',
+      })).toEqual({
+        isUndo: false,
+        isRedo: true,
+      })
     })
 
     it('returns null for unrelated keys or non-modifier shortcuts', () => {
       expect(getEditorShortcutAction({ key: 'z' })).toBeNull()
-      expect(getEditorShortcutAction({ ctrlKey: true, key: 'a' })).toBeNull()
+      expect(getEditorShortcutAction({
+        ctrlKey: true,
+        key: 'a',
+      })).toBeNull()
       expect(getEditorShortcutAction({})).toBeNull()
     })
   })
@@ -126,57 +160,132 @@ describe('image editor helpers', () => {
   describe('calculateTargetResolution', () => {
     it('restores original resolution when image is enlarged without cropping', () => {
       const res = calculateTargetResolution(
-        { width: 3000, height: 2000 },
-        { width: 1500, height: 1000 },
-        { width: 3000, height: 2000 }
+        {
+          width: 3000,
+          height: 2000,
+        },
+        {
+          width: 1500,
+          height: 1000,
+        },
+        {
+          width: 3000,
+          height: 2000,
+        },
       )
-      expect(res).toEqual({ width: 1500, height: 1000 })
+      expect(res).toEqual({
+        width: 1500,
+        height: 1000,
+      })
     })
 
     it('restores original resolution when image is shrunk without cropping', () => {
       const res = calculateTargetResolution(
-        { width: 500, height: 500 },
-        { width: 2000, height: 2000 },
-        { width: 500, height: 500 }
+        {
+          width: 500,
+          height: 500,
+        },
+        {
+          width: 2000,
+          height: 2000,
+        },
+        {
+          width: 500,
+          height: 500,
+        },
       )
-      expect(res).toEqual({ width: 2000, height: 2000 })
+      expect(res).toEqual({
+        width: 2000,
+        height: 2000,
+      })
     })
 
     it('keeps original resolution when exported size matches original size', () => {
       const res = calculateTargetResolution(
-        { width: 800, height: 600 },
-        { width: 800, height: 600 }
+        {
+          width: 800,
+          height: 600,
+        },
+        {
+          width: 800,
+          height: 600,
+        },
       )
-      expect(res).toEqual({ width: 800, height: 600 })
+      expect(res).toEqual({
+        width: 800,
+        height: 600,
+      })
     })
 
     it('calculates physical resolution correctly when cropped while enlarged', () => {
       const res = calculateTargetResolution(
-        { width: 800, height: 600 }, // 裁剪区域
-        { width: 1000, height: 1000 }, // 原图大小
-        { width: 2000, height: 2000 } // 放大 2 倍后的画布整体图片大小
+        {
+          width: 800,
+          height: 600,
+        }, // 裁剪区域
+        {
+          width: 1000,
+          height: 1000,
+        }, // 原图大小
+        {
+          width: 2000,
+          height: 2000,
+        }, // 放大 2 倍后的画布整体图片大小
       )
-      expect(res).toEqual({ width: 400, height: 300 })
+      expect(res).toEqual({
+        width: 400,
+        height: 300,
+      })
     })
 
     it('calculates physical resolution correctly when cropped while shrunk', () => {
       const res = calculateTargetResolution(
-        { width: 200, height: 200 }, // 裁剪区域
-        { width: 1000, height: 1000 }, // 原图大小
-        { width: 500, height: 500 } // 缩小 0.5 倍后的画布整体图片大小
+        {
+          width: 200,
+          height: 200,
+        }, // 裁剪区域
+        {
+          width: 1000,
+          height: 1000,
+        }, // 原图大小
+        {
+          width: 500,
+          height: 500,
+        }, // 缩小 0.5 倍后的画布整体图片大小
       )
-      expect(res).toEqual({ width: 400, height: 400 })
+      expect(res).toEqual({
+        width: 400,
+        height: 400,
+      })
     })
   })
 
   describe('calculateCanvasExportBounds', () => {
     it('returns exact bg rect and correct multiplier when annotations are within image bounds', () => {
-      const bgRect = { left: 100, top: 100, width: 500, height: 400 }
+      const bgRect = {
+        left: 100,
+        top: 100,
+        width: 500,
+        height: 400,
+      }
       const objectBounds = [
-        { left: 150, top: 150, width: 50, height: 50 },
-        { left: 200, top: 200, width: 100, height: 100 },
+        {
+          left: 150,
+          top: 150,
+          width: 50,
+          height: 50,
+        },
+        {
+          left: 200,
+          top: 200,
+          width: 100,
+          height: 100,
+        },
       ]
-      const originalSize = { width: 1000, height: 800 }
+      const originalSize = {
+        width: 1000,
+        height: 800,
+      }
 
       const bounds = calculateCanvasExportBounds(bgRect, objectBounds, originalSize)
       expect(bounds).toEqual({
@@ -189,11 +298,24 @@ describe('image editor helpers', () => {
     })
 
     it('expands export bounds when drawing lines extend outside original image', () => {
-      const bgRect = { left: 100, top: 100, width: 500, height: 400 }
+      const bgRect = {
+        left: 100,
+        top: 100,
+        width: 500,
+        height: 400,
+      }
       const objectBounds = [
-        { left: 50, top: 80, width: 100, height: 100 }, // 超出左侧 50，上方 20
+        {
+          left: 50,
+          top: 80,
+          width: 100,
+          height: 100,
+        }, // 超出左侧 50，上方 20
       ]
-      const originalSize = { width: 1000, height: 800 }
+      const originalSize = {
+        width: 1000,
+        height: 800,
+      }
 
       const bounds = calculateCanvasExportBounds(bgRect, objectBounds, originalSize)
       expect(bounds).toEqual({
@@ -234,14 +356,26 @@ describe('image editor helpers', () => {
 
   describe('exportEditorCanvasDataUrl', () => {
     it('filters out unapplied cropzone objects when exporting canvas', () => {
-      const bgImage = { left: 0, top: 0, width: 800, height: 600, scaleX: 1, scaleY: 1 }
+      const bgImage = {
+        left: 0,
+        top: 0,
+        width: 800,
+        height: 600,
+        scaleX: 1,
+        scaleY: 1,
+      }
       const cropzoneObj = {
         type: 'cropzone',
         left: 50,
         top: 50,
         width: 200,
         height: 200,
-        getBoundingRect: () => ({ left: 50, top: 50, width: 200, height: 200 }),
+        getBoundingRect: () => ({
+          left: 50,
+          top: 50,
+          width: 200,
+          height: 200,
+        }),
       }
       let passedOptions: any = null
 
@@ -258,7 +392,10 @@ describe('image editor helpers', () => {
         },
       }
 
-      const res = exportEditorCanvasDataUrl(mockEditorInstance, { width: 800, height: 600 })
+      const res = exportEditorCanvasDataUrl(mockEditorInstance, {
+        width: 800,
+        height: 600,
+      })
       expect(res).toBe('data:image/png;base64,mock')
       expect(passedOptions).toEqual({
         left: 0,
@@ -449,16 +586,25 @@ describe('image editor helpers', () => {
 
   describe('async dataUrl pipeline fallback chains', () => {
     it('adjustDataUrlResolution returns input for empty/invalid args', async () => {
-      expect(await adjustDataUrlResolution('', { width: 100, height: 80 })).toBe('')
+      expect(await adjustDataUrlResolution('', {
+        width: 100,
+        height: 80,
+      })).toBe('')
       expect(await adjustDataUrlResolution('data:image/png;base64,AAA', null as any)).toBe('data:image/png;base64,AAA')
-      expect(await adjustDataUrlResolution('data:image/png;base64,AAA', { width: 0, height: 80 })).toBe('data:image/png;base64,AAA')
+      expect(await adjustDataUrlResolution('data:image/png;base64,AAA', {
+        width: 0,
+        height: 80,
+      })).toBe('data:image/png;base64,AAA')
     })
 
     it('adjustDataUrlResolution falls back to the raw dataUrl on load timeout', async () => {
       stubControllableImage()
       vi.useFakeTimers()
       try {
-        const pending = adjustDataUrlResolution('data:image/png;base64,AAA', { width: 100, height: 80 })
+        const pending = adjustDataUrlResolution('data:image/png;base64,AAA', {
+          width: 100,
+          height: 80,
+        })
         await vi.advanceTimersByTimeAsync(2000)
         expect(await pending).toBe('data:image/png;base64,AAA')
       } finally {
@@ -468,7 +614,10 @@ describe('image editor helpers', () => {
 
     it('adjustDataUrlResolution falls back to the raw dataUrl on image error', async () => {
       stubControllableImage()
-      const pending = adjustDataUrlResolution('data:image/png;base64,AAA', { width: 100, height: 80 })
+      const pending = adjustDataUrlResolution('data:image/png;base64,AAA', {
+        width: 100,
+        height: 80,
+      })
       const img = stub.instances[stub.instances.length - 1]
       img.onerror?.()
       expect(await pending).toBe('data:image/png;base64,AAA')
@@ -476,7 +625,10 @@ describe('image editor helpers', () => {
 
     it('adjustDataUrlResolution keeps the dataUrl when no rescale is needed', async () => {
       stubControllableImage()
-      const pending = adjustDataUrlResolution('data:image/png;base64,AAA', { width: 100, height: 80 })
+      const pending = adjustDataUrlResolution('data:image/png;base64,AAA', {
+        width: 100,
+        height: 80,
+      })
       const img = stub.instances[stub.instances.length - 1]
       img.width = 100
       img.height = 80
@@ -487,7 +639,10 @@ describe('image editor helpers', () => {
     it('adjustDataUrlResolution falls back to the raw dataUrl when canvas context is unavailable', async () => {
       stubControllableImage()
       // jsdom 无 2D 栅格实现：需要缩放但 getContext 返回 null → 降级返回原样
-      const pending = adjustDataUrlResolution('data:image/png;base64,AAA', { width: 100, height: 80 })
+      const pending = adjustDataUrlResolution('data:image/png;base64,AAA', {
+        width: 100,
+        height: 80,
+      })
       const img = stub.instances[stub.instances.length - 1]
       img.width = 200
       img.height = 160
@@ -496,15 +651,24 @@ describe('image editor helpers', () => {
     })
 
     it('trimAndScaleDataUrl returns input for empty/invalid args', async () => {
-      expect(await trimAndScaleDataUrl('', { width: 100, height: 80 })).toBe('')
-      expect(await trimAndScaleDataUrl('data:image/png;base64,AAA', { width: 0, height: 0 })).toBe('data:image/png;base64,AAA')
+      expect(await trimAndScaleDataUrl('', {
+        width: 100,
+        height: 80,
+      })).toBe('')
+      expect(await trimAndScaleDataUrl('data:image/png;base64,AAA', {
+        width: 0,
+        height: 0,
+      })).toBe('data:image/png;base64,AAA')
     })
 
     it('trimAndScaleDataUrl falls back to the raw dataUrl on load timeout', async () => {
       stubControllableImage()
       vi.useFakeTimers()
       try {
-        const pending = trimAndScaleDataUrl('data:image/png;base64,AAA', { width: 100, height: 80 })
+        const pending = trimAndScaleDataUrl('data:image/png;base64,AAA', {
+          width: 100,
+          height: 80,
+        })
         await vi.advanceTimersByTimeAsync(3000)
         expect(await pending).toBe('data:image/png;base64,AAA')
       } finally {
@@ -514,7 +678,10 @@ describe('image editor helpers', () => {
 
     it('trimAndScaleDataUrl falls back to the raw dataUrl on image error', async () => {
       stubControllableImage()
-      const pending = trimAndScaleDataUrl('data:image/png;base64,AAA', { width: 100, height: 80 })
+      const pending = trimAndScaleDataUrl('data:image/png;base64,AAA', {
+        width: 100,
+        height: 80,
+      })
       const img = stub.instances[stub.instances.length - 1]
       img.onerror?.()
       expect(await pending).toBe('data:image/png;base64,AAA')
@@ -522,7 +689,10 @@ describe('image editor helpers', () => {
 
     it('trimAndScaleDataUrl falls back to the raw dataUrl when canvas context is unavailable', async () => {
       stubControllableImage()
-      const pending = trimAndScaleDataUrl('data:image/png;base64,AAA', { width: 100, height: 80 })
+      const pending = trimAndScaleDataUrl('data:image/png;base64,AAA', {
+        width: 100,
+        height: 80,
+      })
       const img = stub.instances[stub.instances.length - 1]
       img.width = 100
       img.height = 80
@@ -531,7 +701,10 @@ describe('image editor helpers', () => {
     })
 
     it('prepareCanvasExport throws for a null editor instance', async () => {
-      await expect(prepareCanvasExport(null, { width: 100, height: 80 })).rejects.toThrow('editorInstance is null')
+      await expect(prepareCanvasExport(null, {
+        width: 100,
+        height: 80,
+      })).rejects.toThrow('editorInstance is null')
     })
 
     it('prepareCanvasExport survives exitEditing failures and still returns export data', async () => {
@@ -543,13 +716,24 @@ describe('image editor helpers', () => {
           _graphics: {
             getCanvas: () => null,
           },
-          getCropzoneRect: () => ({ width: 10, height: 10, left: 0, top: 0 }),
+          getCropzoneRect: () => ({
+            width: 10,
+            height: 10,
+            left: 0,
+            top: 0,
+          }),
           crop: async () => {},
           toDataURL: () => 'data:image/png;base64,RAW',
-          getImageSize: () => ({ width: 100, height: 80 }),
+          getImageSize: () => ({
+            width: 100,
+            height: 80,
+          }),
         }
 
-        const pending = prepareCanvasExport(mockEditor as any, { width: 100, height: 80 })
+        const pending = prepareCanvasExport(mockEditor as any, {
+          width: 100,
+          height: 80,
+        })
         // exportEditorCanvasDataUrl 返回 null → adjustDataUrlResolution 超时兜底(2s) → trim 超时兜底(3s)
         await vi.advanceTimersByTimeAsync(2000 + 3000)
         const result = await pending
@@ -564,30 +748,86 @@ describe('image editor helpers', () => {
   describe('pure decision helpers extracted from the async pipeline', () => {
     it('computeThumbnailSize scales proportionally within maxSize', () => {
       // 横图缩放
-      expect(computeThumbnailSize(320, 240, 160)).toEqual({ width: 160, height: 120 })
+      expect(computeThumbnailSize(320, 240, 160)).toEqual({
+        width: 160,
+        height: 120,
+      })
       // 竖图缩放
-      expect(computeThumbnailSize(240, 480, 160)).toEqual({ width: 80, height: 160 })
+      expect(computeThumbnailSize(240, 480, 160)).toEqual({
+        width: 80,
+        height: 160,
+      })
       // 未超限原样
-      expect(computeThumbnailSize(100, 80, 160)).toEqual({ width: 100, height: 80 })
+      expect(computeThumbnailSize(100, 80, 160)).toEqual({
+        width: 100,
+        height: 80,
+      })
       // 极端比例下短边不小于 1
-      expect(computeThumbnailSize(10000, 20, 160)).toEqual({ width: 160, height: 1 })
+      expect(computeThumbnailSize(10000, 20, 160)).toEqual({
+        width: 160,
+        height: 1,
+      })
     })
 
     it('computeTrimTargetSize restores original size when content matches the original closely', () => {
       // 长宽比一致且宽差 < 10 → 还原 100% 原始物理分辨率
-      expect(computeTrimTargetSize({ left: 0, top: 0, width: 800, height: 600 }, { width: 800, height: 600 }))
-        .toEqual({ width: 800, height: 600 })
-      expect(computeTrimTargetSize({ left: 2, top: 3, width: 795, height: 598 }, { width: 800, height: 600 }))
-        .toEqual({ width: 800, height: 600 })
+      expect(computeTrimTargetSize({
+        left: 0,
+        top: 0,
+        width: 800,
+        height: 600,
+      }, {
+        width: 800,
+        height: 600,
+      }))
+        .toEqual({
+          width: 800,
+          height: 600,
+        })
+      expect(computeTrimTargetSize({
+        left: 2,
+        top: 3,
+        width: 795,
+        height: 598,
+      }, {
+        width: 800,
+        height: 600,
+      }))
+        .toEqual({
+          width: 800,
+          height: 600,
+        })
     })
 
     it('computeTrimTargetSize keeps the content box when cropped or extended', () => {
       // 宽差 ≥ 10（发生裁剪）→ 输出内容包围盒真实尺寸
-      expect(computeTrimTargetSize({ left: 50, top: 50, width: 400, height: 300 }, { width: 800, height: 600 }))
-        .toEqual({ width: 400, height: 300 })
+      expect(computeTrimTargetSize({
+        left: 50,
+        top: 50,
+        width: 400,
+        height: 300,
+      }, {
+        width: 800,
+        height: 600,
+      }))
+        .toEqual({
+          width: 400,
+          height: 300,
+        })
       // 长宽比差 ≥ 0.02 → 输出内容包围盒真实尺寸
-      expect(computeTrimTargetSize({ left: 0, top: 0, width: 700, height: 600 }, { width: 800, height: 600 }))
-        .toEqual({ width: 700, height: 600 })
+      expect(computeTrimTargetSize({
+        left: 0,
+        top: 0,
+        width: 700,
+        height: 600,
+      }, {
+        width: 800,
+        height: 600,
+      }))
+        .toEqual({
+          width: 700,
+          height: 600,
+        })
     })
 
     it('extractDataUrlMime reads the mime type or defaults to png', () => {

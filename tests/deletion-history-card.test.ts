@@ -1,22 +1,37 @@
-import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest';
-import { createApp, ref, nextTick, type App } from 'vue';
-import DeletionHistoryCard from '../src/components/DeletionHistoryCard.vue';
-import type { IDeletionBatch, IDeletedItemRecord } from '../src/utils/deletion-logger';
+import type { App } from 'vue'
+import type {
+  IDeletionBatch,
+} from '../src/utils/deletion-logger'
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest'
+import {
 
-describe('DeletionHistoryCard component', () => {
-  let app: App | null = null;
-  let mountContainer: HTMLDivElement;
+  createApp,
+  nextTick,
+  ref,
+} from 'vue'
+import DeletionHistoryCard from '../src/components/DeletionHistoryCard.vue'
+
+describe('deletionHistoryCard component', () => {
+  let app: App | null = null
+  let mountContainer: HTMLDivElement
 
   beforeEach(() => {
-    mountContainer = document.createElement('div');
-    document.body.appendChild(mountContainer);
-  });
+    mountContainer = document.createElement('div')
+    document.body.appendChild(mountContainer)
+  })
 
   afterEach(() => {
-    app?.unmount();
-    mountContainer.remove();
-    vi.restoreAllMocks();
-  });
+    app?.unmount()
+    mountContainer.remove()
+    vi.restoreAllMocks()
+  })
 
   const sampleBatch: IDeletionBatch = {
     id: 'batch_test_01',
@@ -42,16 +57,20 @@ describe('DeletionHistoryCard component', () => {
         ],
       },
     ],
-  };
+  }
 
   it('renders batch overview headers correctly', async () => {
-    const isExpanded = ref(false);
-    const docInfoMap = ref(new Map<string, { title: string; hpath: string }>());
+    const isExpanded = ref(false)
+    const docInfoMap = ref(new Map<string, { title: string, hpath: string }>())
 
     const Wrapper = {
       components: { DeletionHistoryCard },
       setup() {
-        return { batch: sampleBatch, isExpanded, docInfoMap };
+        return {
+          batch: sampleBatch,
+          isExpanded,
+          docInfoMap,
+        }
       },
       template: `
         <DeletionHistoryCard
@@ -60,30 +79,35 @@ describe('DeletionHistoryCard component', () => {
           :doc-info-map="docInfoMap"
         />
       `,
-    };
+    }
 
-    app = createApp(Wrapper);
-    app.mount(mountContainer);
-    await nextTick();
+    app = createApp(Wrapper)
+    app.mount(mountContainer)
+    await nextTick()
 
-    const card = mountContainer.querySelector('.history-card');
-    expect(card).not.toBeNull();
-    expect(card?.textContent).toContain('图片去重合并');
-    expect(card?.textContent).toContain('操作系统回收站');
-    expect(card?.textContent).toContain('可回退');
-    expect(card?.textContent).toContain('1 个文件');
-    expect(card?.textContent).toContain('2 KB');
-  });
+    const card = mountContainer.querySelector('.history-card')
+    expect(card).not.toBeNull()
+    expect(card?.textContent).toContain('图片去重合并')
+    expect(card?.textContent).toContain('操作系统回收站')
+    expect(card?.textContent).toContain('可回退')
+    expect(card?.textContent).toContain('1 个文件')
+    expect(card?.textContent).toContain('2 KB')
+  })
 
   it('emits toggle-expand when card header is clicked', async () => {
-    const onToggle = vi.fn();
-    const isExpanded = ref(false);
-    const docInfoMap = ref(new Map<string, { title: string; hpath: string }>());
+    const onToggle = vi.fn()
+    const isExpanded = ref(false)
+    const docInfoMap = ref(new Map<string, { title: string, hpath: string }>())
 
     const Wrapper = {
       components: { DeletionHistoryCard },
       setup() {
-        return { batch: sampleBatch, isExpanded, docInfoMap, onToggle };
+        return {
+          batch: sampleBatch,
+          isExpanded,
+          docInfoMap,
+          onToggle,
+        }
       },
       template: `
         <DeletionHistoryCard
@@ -93,28 +117,33 @@ describe('DeletionHistoryCard component', () => {
           @toggle-expand="onToggle"
         />
       `,
-    };
+    }
 
-    app = createApp(Wrapper);
-    app.mount(mountContainer);
-    await nextTick();
+    app = createApp(Wrapper)
+    app.mount(mountContainer)
+    await nextTick()
 
-    const header = mountContainer.querySelector('.card-header') as HTMLElement;
-    expect(header).not.toBeNull();
-    header.click();
+    const header = mountContainer.querySelector('.card-header') as HTMLElement
+    expect(header).not.toBeNull()
+    header.click()
 
-    expect(onToggle).toHaveBeenCalledTimes(1);
-  });
+    expect(onToggle).toHaveBeenCalledTimes(1)
+  })
 
   it('emits rollback event when rollback button is clicked', async () => {
-    const onRollback = vi.fn();
-    const isExpanded = ref(false);
-    const docInfoMap = ref(new Map<string, { title: string; hpath: string }>());
+    const onRollback = vi.fn()
+    const isExpanded = ref(false)
+    const docInfoMap = ref(new Map<string, { title: string, hpath: string }>())
 
     const Wrapper = {
       components: { DeletionHistoryCard },
       setup() {
-        return { batch: sampleBatch, isExpanded, docInfoMap, onRollback };
+        return {
+          batch: sampleBatch,
+          isExpanded,
+          docInfoMap,
+          onRollback,
+        }
       },
       template: `
         <DeletionHistoryCard
@@ -124,19 +153,19 @@ describe('DeletionHistoryCard component', () => {
           @rollback="onRollback"
         />
       `,
-    };
+    }
 
-    app = createApp(Wrapper);
-    app.mount(mountContainer);
-    await nextTick();
+    app = createApp(Wrapper)
+    app.mount(mountContainer)
+    await nextTick()
 
-    const rollbackBtn = mountContainer.querySelector('.am-action-btn--rollback') as HTMLElement;
-    expect(rollbackBtn).not.toBeNull();
-    rollbackBtn.click();
+    const rollbackBtn = mountContainer.querySelector('.am-action-btn--rollback') as HTMLElement
+    expect(rollbackBtn).not.toBeNull()
+    rollbackBtn.click()
 
-    expect(onRollback).toHaveBeenCalledTimes(1);
-    expect(onRollback).toHaveBeenCalledWith(sampleBatch);
-  });
+    expect(onRollback).toHaveBeenCalledTimes(1)
+    expect(onRollback).toHaveBeenCalledWith(sampleBatch)
+  })
 
   it('renders detail table and rollback report when expanded and rolled back', async () => {
     const rolledBackBatch: IDeletionBatch = {
@@ -149,15 +178,19 @@ describe('DeletionHistoryCard component', () => {
         failedBlocksCount: 0,
         exactRestoredCount: 2,
       },
-    };
+    }
 
-    const isExpanded = ref(true);
-    const docInfoMap = ref(new Map<string, { title: string; hpath: string }>());
+    const isExpanded = ref(true)
+    const docInfoMap = ref(new Map<string, { title: string, hpath: string }>())
 
     const Wrapper = {
       components: { DeletionHistoryCard },
       setup() {
-        return { batch: rolledBackBatch, isExpanded, docInfoMap };
+        return {
+          batch: rolledBackBatch,
+          isExpanded,
+          docInfoMap,
+        }
       },
       template: `
         <DeletionHistoryCard
@@ -166,22 +199,22 @@ describe('DeletionHistoryCard component', () => {
           :doc-info-map="docInfoMap"
         />
       `,
-    };
+    }
 
-    app = createApp(Wrapper);
-    app.mount(mountContainer);
-    await nextTick();
+    app = createApp(Wrapper)
+    app.mount(mountContainer)
+    await nextTick()
 
     // 验证表格内容
-    expect(mountContainer.querySelector('.files-table')).not.toBeNull();
-    expect(mountContainer.textContent).toContain('dup_pic.png');
-    expect(mountContainer.textContent).toContain('main_pic.png');
+    expect(mountContainer.querySelector('.files-table')).not.toBeNull()
+    expect(mountContainer.textContent).toContain('dup_pic.png')
+    expect(mountContainer.textContent).toContain('main_pic.png')
 
     // 验证回退报告
-    const report = mountContainer.querySelector('.rollback-report-box');
-    expect(report).not.toBeNull();
-    expect(report?.textContent).toContain('成功还原: 5 处块引用');
-    expect(report?.textContent).toContain('跳过漂移块: 1 处');
-    expect(report?.textContent).toContain('精确还原 2 块');
-  });
-});
+    const report = mountContainer.querySelector('.rollback-report-box')
+    expect(report).not.toBeNull()
+    expect(report?.textContent).toContain('成功还原: 5 处块引用')
+    expect(report?.textContent).toContain('跳过漂移块: 1 处')
+    expect(report?.textContent).toContain('精确还原 2 块')
+  })
+})

@@ -1,4 +1,8 @@
-import { describe, expect, it } from 'vitest'
+import {
+  describe,
+  expect,
+  it,
+} from 'vitest'
 import {
   countAssetOccurrences,
   extractAssetNamesFromMarkdown,
@@ -220,20 +224,59 @@ describe('asset markdown helpers', () => {
   it('normalizes asset link dests matching SiYuan official normalizeAssetScanLinkDest rules', async () => {
     const { normalizeAssetScanLinkDest } = await import('../src/utils/asset-markdown')
     const cases = [
-      { input: '/assets/a.png?x=1#part', want: 'assets/a.png?x=1#part' },
-      { input: '../assets/sub/../a.png', want: 'assets/a.png' },
-      { input: '%2e%2e/assets/a.png', want: 'assets/a.png' },
-      { input: 'assets/%2e%2e/a.png', want: '' },
-      { input: 'assets/../a.png', want: '' },
-      { input: '//assets/a.png', want: '' },
-      { input: 'https://example.com/assets/a.png', want: '' },
-      { input: 'data:assets/a.png', want: '' },
-      { input: '..\\assets/a.png', want: '' },
-      { input: './assets/folder/', want: 'assets/folder/' },
-      { input: './assets/a%23b.png#part', want: 'assets/a%23b.png#part' },
-      { input: '../assets/100%.png', want: 'assets/100%.png' },
+      {
+        input: '/assets/a.png?x=1#part',
+        want: 'assets/a.png?x=1#part',
+      },
+      {
+        input: '../assets/sub/../a.png',
+        want: 'assets/a.png',
+      },
+      {
+        input: '%2e%2e/assets/a.png',
+        want: 'assets/a.png',
+      },
+      {
+        input: 'assets/%2e%2e/a.png',
+        want: '',
+      },
+      {
+        input: 'assets/../a.png',
+        want: '',
+      },
+      {
+        input: '//assets/a.png',
+        want: '',
+      },
+      {
+        input: 'https://example.com/assets/a.png',
+        want: '',
+      },
+      {
+        input: 'data:assets/a.png',
+        want: '',
+      },
+      {
+        input: '..\\assets/a.png',
+        want: '',
+      },
+      {
+        input: './assets/folder/',
+        want: 'assets/folder/',
+      },
+      {
+        input: './assets/a%23b.png#part',
+        want: 'assets/a%23b.png#part',
+      },
+      {
+        input: '../assets/100%.png',
+        want: 'assets/100%.png',
+      },
     ]
-    for (const { input, want } of cases) {
+    for (const {
+      input,
+      want,
+    } of cases) {
       expect(normalizeAssetScanLinkDest(input)).toBe(want)
     }
   })

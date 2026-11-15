@@ -7,29 +7,58 @@
     }"
   >
     <!-- 卡片头部概览 -->
-    <div class="card-header" @click="$emit('toggle-expand')">
+    <div
+      class="card-header"
+      @click="$emit('toggle-expand')"
+    >
       <div class="card-header-left">
-        <span class="chevron-icon" :class="{ 'is-rotated': isExpanded }">
+        <span
+          class="chevron-icon"
+          :class="{ 'is-rotated': isExpanded }"
+        >
           <ChevronRight :size="16" />
         </span>
 
         <!-- 操作类型徽章 -->
-        <span class="badge badge-action" :class="getActionBadgeClass(batch.actionType)">
+        <span
+          class="badge badge-action"
+          :class="getActionBadgeClass(batch.actionType)"
+        >
           {{ getActionBadgeText(batch.actionType) }}
         </span>
 
         <!-- 删除去向徽章 -->
-        <span class="badge badge-dest" :class="batch.destination === 'os-trash' ? 'is-trash' : 'is-permanent'">
-          <Archive v-if="batch.destination === 'os-trash'" :size="11" class="badge-icon" />
-          <AlertTriangle v-else :size="11" class="badge-icon" />
+        <span
+          class="badge badge-dest"
+          :class="batch.destination === 'os-trash' ? 'is-trash' : 'is-permanent'"
+        >
+          <Archive
+            v-if="batch.destination === 'os-trash'"
+            :size="11"
+            class="badge-icon"
+          />
+          <AlertTriangle
+            v-else
+            :size="11"
+            class="badge-icon"
+          />
           {{ batch.destination === 'os-trash' ? t('card.destOsTrash') : t('card.destPermanent') }}
         </span>
 
         <!-- 状态徽章 -->
-        <span v-if="batch.isRolledBack" class="badge badge-status is-rolled">
-          <Check :size="11" class="badge-icon" /> {{ t('card.rolledBackBadge') }}
+        <span
+          v-if="batch.isRolledBack"
+          class="badge badge-status is-rolled"
+        >
+          <Check
+            :size="11"
+            class="badge-icon"
+          /> {{ t('card.rolledBackBadge') }}
         </span>
-        <span v-else-if="batch.canRollback" class="badge badge-status is-can-rollback">
+        <span
+          v-else-if="batch.canRollback"
+          class="badge badge-status is-can-rollback"
+        >
           {{ t('card.canRollback') }}
         </span>
 
@@ -45,28 +74,40 @@
         <button
           v-if="batch.canRollback && !batch.isRolledBack"
           class="am-action-btn am-action-btn--rollback am-action-btn--with-text btn-rollback b3-tooltips b3-tooltips__sw"
-          @click.stop="$emit('rollback', batch)"
           :aria-label="t('card.rollbackBtnAria')"
+          @click.stop="$emit('rollback', batch)"
         >
-          <RotateCcw :size="14" style="fill: none !important;" />
+          <RotateCcw
+            :size="14"
+            style="fill: none !important;"
+          />
           <span>{{ t('card.rollback') }}</span>
         </button>
       </div>
     </div>
 
     <!-- 折叠展开明细详情 -->
-    <div v-if="isExpanded" class="card-body">
+    <div
+      v-if="isExpanded"
+      class="card-body"
+    >
       <!-- 快捷工具栏（复制文件名清单） -->
       <div class="card-toolbar">
-        <span class="card-detail-hint">{{ t('card.detailHint', { count: batch.items.length, n: batch.items.length }) }}</span>
+        <span class="card-detail-hint">{{ t('card.detailHint', {
+          count: batch.items.length,
+          n: batch.items.length,
+        }) }}</span>
         <div class="card-toolbar-actions">
           <button
             class="am-action-btn am-action-btn--copy b3-tooltips b3-tooltips__w"
-            @click="copyBatchFilePaths"
             :aria-label="t('card.copyFileListAria')"
             :title="t('card.copyFileListTitle')"
+            @click="copyBatchFilePaths"
           >
-            <Copy :size="14" style="fill: none !important;" />
+            <Copy
+              :size="14"
+              style="fill: none !important;"
+            />
           </button>
         </div>
       </div>
@@ -77,14 +118,31 @@
           <thead>
             <tr>
               <th>{{ t('card.colFileName') }}</th>
-              <th style="width: 100px;">{{ t('card.colSize') }}</th>
-              <th v-if="batch.actionType === 'deduplicate'">{{ t('card.colMergedInto') }}</th>
-              <th v-if="batch.actionType === 'deduplicate'" style="width: 120px;">{{ t('card.colAffectedRefs') }}</th>
-              <th v-else style="width: 170px;">{{ t('card.colRelatedDoc') }}</th>
+              <th style="width: 100px;">
+                {{ t('card.colSize') }}
+              </th>
+              <th v-if="batch.actionType === 'deduplicate'">
+                {{ t('card.colMergedInto') }}
+              </th>
+              <th
+                v-if="batch.actionType === 'deduplicate'"
+                style="width: 120px;"
+              >
+                {{ t('card.colAffectedRefs') }}
+              </th>
+              <th
+                v-else
+                style="width: 170px;"
+              >
+                {{ t('card.colRelatedDoc') }}
+              </th>
             </tr>
           </thead>
           <tbody>
-            <tr v-for="item in batch.items" :key="item.fileName">
+            <tr
+              v-for="item in batch.items"
+              :key="item.fileName"
+            >
               <td
                 class="file-name-cell"
                 :class="{ 'has-preview': Boolean(item.thumbnail) }"
@@ -94,7 +152,12 @@
                 @mouseleave="$emit('hide-preview')"
               >
                 <span class="file-name-inner">
-                  <Image v-if="item.thumbnail" :size="13" class="file-thumb-icon" :title="t('card.thumbHoverTitle')" />
+                  <Image
+                    v-if="item.thumbnail"
+                    :size="13"
+                    class="file-thumb-icon"
+                    :title="t('card.thumbHoverTitle')"
+                  />
                   <span class="file-name-text">{{ item.fileName }}</span>
                   <span
                     v-if="item.partialFailure"
@@ -105,36 +168,67 @@
                   </span>
                 </span>
               </td>
-              <td class="file-size-cell">{{ formatSize(item.size) }}</td>
-              <td v-if="batch.actionType === 'deduplicate'" class="canonical-cell">
-                <span v-if="item.canonicalName" class="canonical-tag" :title="item.canonicalName">
+              <td class="file-size-cell">
+                {{ formatSize(item.size) }}
+              </td>
+              <td
+                v-if="batch.actionType === 'deduplicate'"
+                class="canonical-cell"
+              >
+                <span
+                  v-if="item.canonicalName"
+                  class="canonical-tag"
+                  :title="item.canonicalName"
+                >
                   ↳ {{ item.canonicalName }}
                 </span>
-                <span v-else class="text-muted">-</span>
+                <span
+                  v-else
+                  class="text-muted"
+                >-</span>
               </td>
-              <td v-if="batch.actionType === 'deduplicate'" class="refs-cell">
+              <td
+                v-if="batch.actionType === 'deduplicate'"
+                class="refs-cell"
+              >
                 <button
                   v-if="item.affectedBlocks && item.affectedBlocks.length > 0"
                   class="am-link-btn"
-                  @click.stop="$emit('jump-item-doc', item)"
                   :title="getItemDocTooltip(item)"
+                  @click.stop="$emit('jump-item-doc', item)"
                 >
                   <FileText :size="11" />
-                  <span>{{ t('card.refCount', { count: item.affectedBlocks.length, n: item.affectedBlocks.length }) }}</span>
+                  <span>{{ t('card.refCount', {
+                    count: item.affectedBlocks.length,
+                    n: item.affectedBlocks.length,
+                  }) }}</span>
                 </button>
-                <span v-else class="text-muted">{{ t('card.noRefs') }}</span>
+                <span
+                  v-else
+                  class="text-muted"
+                >{{ t('card.noRefs') }}</span>
               </td>
-              <td v-else class="doc-link-cell">
+              <td
+                v-else
+                class="doc-link-cell"
+              >
                 <button
                   v-if="hasItemDoc(item)"
                   class="am-link-btn doc-jump-btn"
                   :title="getItemDocTooltip(item)"
                   @click.stop="$emit('jump-item-doc', item)"
                 >
-                  <FileText :size="12" class="doc-icon" style="fill: none !important;" />
+                  <FileText
+                    :size="12"
+                    class="doc-icon"
+                    style="fill: none !important;"
+                  />
                   <span class="doc-title-text">{{ getItemDocDisplayTitle(item) }}</span>
                 </button>
-                <span v-else class="text-muted">{{ t('card.noRefs') }}</span>
+                <span
+                  v-else
+                  class="text-muted"
+                >{{ t('card.noRefs') }}</span>
               </td>
             </tr>
           </tbody>
@@ -142,39 +236,72 @@
       </div>
 
       <!-- 回退报告（若已执行过回退） -->
-      <div v-if="batch.isRolledBack && batch.rollbackReport" class="rollback-report-box">
+      <div
+        v-if="batch.isRolledBack && batch.rollbackReport"
+        class="rollback-report-box"
+      >
         <div class="report-header">
-          <CheckCircle2 :size="14" class="report-icon" />
+          <CheckCircle2
+            :size="14"
+            class="report-icon"
+          />
           <span>{{ t('card.rollbackReportHeader', { time: formatTime(batch.rolledBackAt || 0) }) }}</span>
         </div>
         <div class="report-stats">
           <span>{{ t('card.reportRestored') }} <strong>{{ batch.rollbackReport.restoredBlocksCount }}</strong> {{ t('card.reportBlockRefUnit', { n: batch.rollbackReport.restoredBlocksCount }) }}</span>
-          <span v-if="batch.rollbackReport.skippedBlocksCount > 0" class="text-warning">
+          <span
+            v-if="batch.rollbackReport.skippedBlocksCount > 0"
+            class="text-warning"
+          >
             · {{ t('card.reportSkipped') }} <strong>{{ batch.rollbackReport.skippedBlocksCount }}</strong> {{ t('card.reportSkippedUnit', { n: batch.rollbackReport.skippedBlocksCount }) }}
           </span>
-          <span v-if="batch.rollbackReport.failedBlocksCount > 0" class="text-danger">
+          <span
+            v-if="batch.rollbackReport.failedBlocksCount > 0"
+            class="text-danger"
+          >
             · {{ t('card.reportFailed') }} <strong>{{ batch.rollbackReport.failedBlocksCount }}</strong> {{ t('card.reportUnit', { n: batch.rollbackReport.failedBlocksCount }) }}
           </span>
-          <span v-if="(batch.rollbackReport.degradedPositionCount || 0) > 0" class="text-warning">
+          <span
+            v-if="(batch.rollbackReport.degradedPositionCount || 0) > 0"
+            class="text-warning"
+          >
             · {{ t('rollback.degradedPosition') }}:
             <strong>{{ batch.rollbackReport.degradedPositionCount }}</strong>
-            {{ t('card.reportDegradedUnit', { n: batch.rollbackReport.degradedPositionCount, hint: t('rollback.degradedPositionHint') }) }}
+            {{ t('card.reportDegradedUnit', {
+              n: batch.rollbackReport.degradedPositionCount,
+              hint: t('rollback.degradedPositionHint'),
+            }) }}
           </span>
-          <span v-if="(batch.rollbackReport.exactRestoredCount || 0) > 0" class="text-muted">
+          <span
+            v-if="(batch.rollbackReport.exactRestoredCount || 0) > 0"
+            class="text-muted"
+          >
             · {{ t('card.reportExactRestored') }} <strong>{{ batch.rollbackReport.exactRestoredCount }}</strong> {{ t('card.reportExactUnit', { n: batch.rollbackReport.exactRestoredCount }) }}
           </span>
-          <span v-if="(batch.rollbackReport.approximateRestoredCount || 0) > 0" class="text-warning">
+          <span
+            v-if="(batch.rollbackReport.approximateRestoredCount || 0) > 0"
+            class="text-warning"
+          >
             · {{ t('rollback.approximate') }}
             <strong>{{ batch.rollbackReport.approximateRestoredCount }}</strong>
             {{ t('card.reportApproxUnit', { n: batch.rollbackReport.approximateRestoredCount }) }}
           </span>
-          <span v-if="(batch.rollbackReport.restoredIalCount || 0) > 0" class="text-muted">
+          <span
+            v-if="(batch.rollbackReport.restoredIalCount || 0) > 0"
+            class="text-muted"
+          >
             · {{ t('card.reportIal') }}<strong>{{ batch.rollbackReport.restoredIalCount }}</strong> {{ t('card.reportUnit', { n: batch.rollbackReport.restoredIalCount }) }}
           </span>
-          <span v-if="(batch.rollbackReport.restoredViewCellsCount || 0) > 0" class="text-muted">
+          <span
+            v-if="(batch.rollbackReport.restoredViewCellsCount || 0) > 0"
+            class="text-muted"
+          >
             · {{ t('card.reportDbCells') }} <strong>{{ batch.rollbackReport.restoredViewCellsCount }}</strong> {{ t('card.reportUnit', { n: batch.rollbackReport.restoredViewCellsCount }) }}
             <template v-if="(batch.rollbackReport.skippedViewCellsCount || 0) > 0">
-              {{ t('card.reportDbSkipped', { skipped: batch.rollbackReport.skippedViewCellsCount, n: batch.rollbackReport.skippedViewCellsCount }) }}
+              {{ t('card.reportDbSkipped', {
+                skipped: batch.rollbackReport.skippedViewCellsCount,
+                n: batch.rollbackReport.skippedViewCellsCount,
+              }) }}
             </template>
           </span>
         </div>
@@ -184,115 +311,133 @@
 </template>
 
 <script setup lang="ts">
+import type {
+  DeletionActionType,
+  IDeletedItemRecord,
+  IDeletionBatch,
+} from '../utils/deletion-logger'
 import {
-  ChevronRight,
-  Archive,
   AlertTriangle,
-  RotateCcw,
-  Copy,
+  Archive,
   Check,
   CheckCircle2,
-  Image,
+  ChevronRight,
+  Copy,
   FileText,
-} from 'lucide-vue-next';
-import { collectAffectedDocIds, type IDeletionBatch, type IDeletedItemRecord, type DeletionActionType } from '../utils/deletion-logger';
-import { formatAssetSize, formatAssetTime } from '../utils/asset-list';
-import { showMessage } from 'siyuan';
-import { t } from '../i18n';
+  Image,
+  RotateCcw,
+} from 'lucide-vue-next'
+import { showMessage } from 'siyuan'
+import { t } from '../i18n'
+import {
+  formatAssetSize,
+  formatAssetTime,
+} from '../utils/asset-list'
+import { collectAffectedDocIds } from '../utils/deletion-logger'
 
 const props = defineProps<{
-  batch: IDeletionBatch;
-  isExpanded: boolean;
-  docInfoMap: Map<string, { title: string; hpath: string }>;
-}>();
+  batch: IDeletionBatch
+  isExpanded: boolean
+  docInfoMap: Map<string, { title: string, hpath: string }>
+}>()
 
 defineEmits<{
-  (e: 'toggle-expand'): void;
-  (e: 'rollback', batch: IDeletionBatch): void;
-  (e: 'jump-item-doc', item: IDeletedItemRecord): void;
-  (e: 'show-preview', event: MouseEvent, item: IDeletedItemRecord): void;
-  (e: 'update-preview', event: MouseEvent): void;
-  (e: 'hide-preview'): void;
-}>();
+  (e: 'toggle-expand'): void
+  (e: 'rollback', batch: IDeletionBatch): void
+  (e: 'jump-item-doc', item: IDeletedItemRecord): void
+  (e: 'show-preview', event: MouseEvent, item: IDeletedItemRecord): void
+  (e: 'update-preview', event: MouseEvent): void
+  (e: 'hide-preview'): void
+}>()
 
 // 复用 asset-list 的格式化实现（与列表组件一致，消除逐行重复）
-const formatTime = formatAssetTime;
-const formatSize = formatAssetSize;
+const formatTime = formatAssetTime
+const formatSize = formatAssetSize
 
 function getActionBadgeText(type: DeletionActionType): string {
   switch (type) {
     case 'deduplicate':
-      return t('card.actionDeduplicate');
+      return t('card.actionDeduplicate')
     case 'orphan-cleanup':
-      return t('card.actionOrphanCleanup');
+      return t('card.actionOrphanCleanup')
     case 'orphan-original-cleanup':
-      return t('card.actionOrphanOriginalCleanup');
+      return t('card.actionOrphanOriginalCleanup')
     case 'single-delete':
-      return t('card.actionSingleDelete');
+      return t('card.actionSingleDelete')
     case 'batch-delete':
-      return t('card.actionBatchDelete');
+      return t('card.actionBatchDelete')
     default:
-      return t('card.actionDefault');
+      return t('card.actionDefault')
   }
 }
 
 function getActionBadgeClass(type: DeletionActionType): string {
   switch (type) {
     case 'deduplicate':
-      return 'badge-dedup';
+      return 'badge-dedup'
     case 'orphan-cleanup':
     case 'orphan-original-cleanup':
-      return 'badge-clean';
+      return 'badge-clean'
     default:
-      return 'badge-manual';
+      return 'badge-manual'
   }
 }
 
 function copyBatchFilePaths() {
-  const text = props.batch.items.map((i) => i.fileName).join('\n');
+  const text = props.batch.items.map((i) => i.fileName).join('\n')
   navigator.clipboard.writeText(text).then(() => {
-    showMessage(t('card.copiedFileNames', { count: props.batch.items.length, n: props.batch.items.length }));
-  });
+    showMessage(t('card.copiedFileNames', {
+      count: props.batch.items.length,
+      n: props.batch.items.length,
+    }))
+  })
 }
 
 function getItemDocIds(item: IDeletedItemRecord): string[] {
-  return collectAffectedDocIds(item.affectedBlocks);
+  return collectAffectedDocIds(item.affectedBlocks)
 }
 
 function hasItemDoc(item: IDeletedItemRecord): boolean {
-  return getItemDocIds(item).length > 0;
+  return getItemDocIds(item).length > 0
 }
 
 function getItemDocDisplayTitle(item: IDeletedItemRecord): string {
-  const docIds = getItemDocIds(item);
-  if (docIds.length === 0) return t('card.noRefs');
-  const firstId = docIds[0];
-  const info = props.docInfoMap.get(firstId);
-  const firstTitle = info?.title || firstId;
+  const docIds = getItemDocIds(item)
+  if (docIds.length === 0) return t('card.noRefs')
+  const firstId = docIds[0]
+  const info = props.docInfoMap.get(firstId)
+  const firstTitle = info?.title || firstId
 
   if (docIds.length === 1) {
-    return firstTitle;
+    return firstTitle
   }
-  return t('card.docTitleMore', { title: firstTitle, count: docIds.length });
+  return t('card.docTitleMore', {
+    title: firstTitle,
+    count: docIds.length,
+  })
 }
 
 function getItemDocTooltip(item: IDeletedItemRecord): string {
-  const docIds = getItemDocIds(item);
-  if (docIds.length === 0) return t('card.itemNoDocTooltip');
+  const docIds = getItemDocIds(item)
+  if (docIds.length === 0) return t('card.itemNoDocTooltip')
 
   if (docIds.length === 1) {
-    const info = props.docInfoMap.get(docIds[0]);
+    const info = props.docInfoMap.get(docIds[0])
     if (info?.hpath) {
-      return t('card.jumpToDoc', { target: info.hpath });
+      return t('card.jumpToDoc', { target: info.hpath })
     }
-    return t('card.jumpToDoc', { target: info?.title || docIds[0] });
+    return t('card.jumpToDoc', { target: info?.title || docIds[0] })
   }
 
   const titles = docIds.map((id) => {
-    const info = props.docInfoMap.get(id);
-    return info?.hpath || info?.title || id;
-  });
-  return t('card.relatedDocsTooltip', { count: docIds.length, n: docIds.length, titles: titles.join('\n') });
+    const info = props.docInfoMap.get(id)
+    return info?.hpath || info?.title || id
+  })
+  return t('card.relatedDocsTooltip', {
+    count: docIds.length,
+    n: docIds.length,
+    titles: titles.join('\n'),
+  })
 }
 </script>
 

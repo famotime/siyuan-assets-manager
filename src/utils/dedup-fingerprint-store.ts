@@ -1,6 +1,6 @@
-import type { AssetInfo } from './siyuan-db';
-import { usePlugin } from './plugin-context';
-import { warn } from './logger';
+import type { AssetInfo } from './siyuan-db'
+import { warn } from './logger'
+import { usePlugin } from './plugin-context'
 
 /**
  * 去重扫描的文件指纹持久化。
@@ -9,27 +9,30 @@ import { warn } from './logger';
  * 而分组结果只含重复项。二者混存会让 localStorage 兜底路径顶爆 5MB 配额。
  */
 
-export const FINGERPRINT_STORE_FILE = 'deduplicate-fingerprints.json';
-export const FINGERPRINT_STORE_VERSION = 1;
+export const FINGERPRINT_STORE_FILE = 'deduplicate-fingerprints.json'
+export const FINGERPRINT_STORE_VERSION = 1
 
 export interface IAssetFingerprint {
-  size: number;
-  updated: number;
+  size: number
+  updated: number
   /** 精确内容哈希。仅"按 size 分桶后冲突"的候选需要 */
-  sha256?: string;
+  sha256?: string
   /** 64 位感知哈希。仅图片需要 */
-  dHash?: string;
-  width?: number;
-  height?: number;
+  dHash?: string
+  width?: number
+  height?: number
 }
 
 export interface IFingerprintStore {
-  version: number;
-  entries: Record<string, IAssetFingerprint>;
+  version: number
+  entries: Record<string, IAssetFingerprint>
 }
 
 export function createEmptyFingerprintStore(): IFingerprintStore {
-  return { version: FINGERPRINT_STORE_VERSION, entries: {} };
+  return {
+    version: FINGERPRINT_STORE_VERSION,
+    entries: {},
+  }
 }
 
 /**
@@ -44,53 +47,56 @@ export function createEmptyFingerprintStore(): IFingerprintStore {
  */
 export function isFingerprintValid(
   entry: IAssetFingerprint | undefined,
-  asset: AssetInfo
+  asset: AssetInfo,
 ): boolean {
-  if (!entry) return false;
-  if (!(entry.updated > 0)) return false;
-  return entry.size === asset.size && entry.updated === asset.updated;
+  if (!entry) return false
+  if (!(entry.updated > 0)) return false
+  return entry.size === asset.size && entry.updated === asset.updated
 }
 
 /** 丢弃已删除/已重命名文件的条目，返回裁剪条数 */
 export function pruneFingerprintStore(
   store: IFingerprintStore,
-  liveAssetNames: Set<string>
+  liveAssetNames: Set<string>,
 ): number {
-  let removed = 0;
+  let removed = 0
   for (const name of Object.keys(store.entries)) {
     if (!liveAssetNames.has(name)) {
-      delete store.entries[name];
-      removed++;
+      delete store.entries[name]
+      removed++
     }
   }
-  return removed;
+  return removed
 }
 
 export function countFingerprintEntries(store: IFingerprintStore): number {
-  return Object.keys(store.entries).length;
+  return Object.keys(store.entries).length
 }
 
 export async function loadFingerprintStore(): Promise<IFingerprintStore> {
   try {
-    const plugin = usePlugin();
+    const plugin = usePlugin()
     if (plugin && typeof plugin.loadData === 'function') {
-      const data = await plugin.loadData(FINGERPRINT_STORE_FILE);
+      const data = await plugin.loadData(FINGERPRINT_STORE_FILE)
       if (data) {
-        const parsed = typeof data === 'string' ? JSON.parse(data) : data;
+        const parsed = typeof data === 'string' ? JSON.parse(data) : data
         if (
-          parsed &&
-          parsed.version === FINGERPRINT_STORE_VERSION &&
-          parsed.entries &&
-          typeof parsed.entries === 'object'
+          parsed
+          && parsed.version === FINGERPRINT_STORE_VERSION
+          && parsed.entries
+          && typeof parsed.entries === 'object'
         ) {
-          return { version: FINGERPRINT_STORE_VERSION, entries: parsed.entries };
+          return {
+            version: FINGERPRINT_STORE_VERSION,
+            entries: parsed.entries,
+          }
         }
       }
     }
   } catch (e) {
-    warn('[dedup-fingerprint-store] 加载指纹缓存失败:', e);
+    warn('[dedup-fingerprint-store] 加载指纹缓存失败:', e)
   }
-  return createEmptyFingerprintStore();
+  return createEmptyFingerprintStore()
 }
 
 /**
@@ -99,24 +105,24 @@ export async function loadFingerprintStore(): Promise<IFingerprintStore> {
  */
 export async function saveFingerprintStore(store: IFingerprintStore): Promise<boolean> {
   try {
-    const plugin = usePlugin();
+    const plugin = usePlugin()
     if (plugin && typeof plugin.saveData === 'function') {
-      await plugin.saveData(FINGERPRINT_STORE_FILE, store);
-      return true;
+      await plugin.saveData(FINGERPRINT_STORE_FILE, store)
+      return true
     }
   } catch (e) {
-    warn('[dedup-fingerprint-store] 保存指纹缓存失败:', e);
+    warn('[dedup-fingerprint-store] 保存指纹缓存失败:', e)
   }
-  return false;
+  return false
 }
 
 export async function clearFingerprintStore(): Promise<boolean> {
   try {
-    const plugin = usePlugin();
+    const plugin = usePlugin()
     if (plugin && typeof plugin.removeData === 'function') {
-      await plugin.removeData(FINGERPRINT_STORE_FILE);
-      return true;
+      await plugin.removeData(FINGERPRINT_STORE_FILE)
+      return true
     }
   } catch (e) {}
-  return false;
+  return false
 }

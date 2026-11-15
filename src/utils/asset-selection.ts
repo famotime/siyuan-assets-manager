@@ -34,53 +34,62 @@ export function applyRowClickSelection(
   items: ReadonlyArray<RowSelectionItem | undefined>,
   index: number,
 ): RowSelectionState {
-  const nextSet = new Set(currentSelected);
+  const nextSet = new Set(currentSelected)
 
   if (event.shiftKey) {
     // Shift 键连续多选
-    const anchor = lastIndex >= 0 ? lastIndex : index;
-    const start = Math.min(anchor, index);
-    const end = Math.max(anchor, index);
+    const anchor = lastIndex >= 0 ? lastIndex : index
+    const start = Math.min(anchor, index)
+    const end = Math.max(anchor, index)
 
     // 如果未同时按 Ctrl/Cmd，则以本次范围为唯一选中集合
     if (!event.ctrlKey && !event.metaKey) {
-      nextSet.clear();
+      nextSet.clear()
     }
 
     for (let i = start; i <= end; i++) {
-      const item = items[i];
+      const item = items[i]
       if (item) {
-        nextSet.add(item.name);
+        nextSet.add(item.name)
       }
     }
-    return { selectedNames: nextSet, lastIndex };
+    return {
+      selectedNames: nextSet,
+      lastIndex,
+    }
   }
 
   if (event.ctrlKey || event.metaKey) {
     // Ctrl / Cmd 键多选反转
     if (nextSet.has(assetName)) {
-      nextSet.delete(assetName);
+      nextSet.delete(assetName)
     } else {
-      nextSet.add(assetName);
+      nextSet.add(assetName)
     }
-    return { selectedNames: nextSet, lastIndex: index };
+    return {
+      selectedNames: nextSet,
+      lastIndex: index,
+    }
   }
 
   // 普通点击整行切换单选
-  nextSet.clear();
-  nextSet.add(assetName);
-  return { selectedNames: nextSet, lastIndex: index };
+  nextSet.clear()
+  nextSet.add(assetName)
+  return {
+    selectedNames: nextSet,
+    lastIndex: index,
+  }
 }
 
 /**
  * 勾选框切换单个资源选中态（两列表的 handleRowCheckboxChange 共用）
  */
 export function toggleAssetSelection(currentSelected: Set<string>, assetName: string): Set<string> {
-  const nextSet = new Set(currentSelected);
+  const nextSet = new Set(currentSelected)
   if (nextSet.has(assetName)) {
-    nextSet.delete(assetName);
+    nextSet.delete(assetName)
   } else {
-    nextSet.add(assetName);
+    nextSet.add(assetName)
   }
-  return nextSet;
+  return nextSet
 }

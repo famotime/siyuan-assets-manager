@@ -1,4 +1,8 @@
-import { describe, expect, it } from 'vitest'
+import {
+  describe,
+  expect,
+  it,
+} from 'vitest'
 import pluginInfo from '../plugin.json'
 import enUS from '../src/i18n/en_US.json'
 import zhCN from '../src/i18n/zh_CN.json'

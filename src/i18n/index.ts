@@ -1,5 +1,5 @@
-import zhCN from './zh_CN.json'
 import { usePlugin } from '@/utils/plugin-context'
+import zhCN from './zh_CN.json'
 
 /**
  * 插件级 i18n 访问器。
@@ -21,7 +21,7 @@ import { usePlugin } from '@/utils/plugin-context'
 export type I18nParams = Record<string, string | number>
 
 /** 词条值：普通文案为字符串；英文需要复数区分时为 { one, other } */
-export type I18nValue = string | { one: string; other: string }
+export type I18nValue = string | { one: string, other: string }
 
 const zhDict = zhCN as unknown as Record<string, I18nValue>
 

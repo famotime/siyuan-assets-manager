@@ -1,6 +1,11 @@
-import { openTab } from 'siyuan'
 import type { TProtyleAction } from 'siyuan'
-import { isCanvasRef, isStandaloneDatabaseRef, type BlockRef } from './asset-model'
+import type { BlockRef } from './asset-model'
+import { openTab } from 'siyuan'
+import {
+
+  isCanvasRef,
+  isStandaloneDatabaseRef,
+} from './asset-model'
 import { openCanvasInTab } from './canvas-asset'
 import { usePlugin } from './plugin-context'
 import { filterExistingBlockIds } from './siyuan-block'

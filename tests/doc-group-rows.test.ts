@@ -1,12 +1,20 @@
-import { describe, expect, it } from 'vitest'
+import type { DocAssetGroup } from '../src/utils/asset-list'
+import type {
+  DocAssetRow,
+  DocHeaderRow,
+} from '../src/utils/doc-group-rows'
+import type { AssetInfo } from '../src/utils/siyuan-db'
+import {
+  describe,
+  expect,
+  it,
+} from 'vitest'
 import {
   buildDocRows,
   DOC_ROW_HEIGHTS,
-  type DocAssetRow,
-  type DocHeaderRow,
+
+
 } from '../src/utils/doc-group-rows'
-import type { DocAssetGroup } from '../src/utils/asset-list'
-import type { AssetInfo } from '../src/utils/siyuan-db'
 
 function createAsset(name: string, options: { size?: number } = {}): AssetInfo {
   return {
@@ -40,8 +48,15 @@ function createGroup(options: {
   }
 }
 
-const GROUP_A = createGroup({ id: 'doc-a', assetNames: ['a1.png', 'a2.png'] })
-const GROUP_B = createGroup({ id: 'unreferenced', assetNames: ['orphan.png'], isUnreferenced: true })
+const GROUP_A = createGroup({
+  id: 'doc-a',
+  assetNames: ['a1.png', 'a2.png'],
+})
+const GROUP_B = createGroup({
+  id: 'unreferenced',
+  assetNames: ['orphan.png'],
+  isUnreferenced: true,
+})
 
 describe('buildDocRows', () => {
   it('returns no rows for an empty group list', () => {
@@ -77,7 +92,10 @@ describe('buildDocRows', () => {
 
   it('force-expands every group while a search query is active', () => {
     const collapsedDocIds = new Set(['doc-a', 'unreferenced'])
-    const rows = buildDocRows([GROUP_A, GROUP_B], { collapsedDocIds, searchQuery: 'a1' })
+    const rows = buildDocRows([GROUP_A, GROUP_B], {
+      collapsedDocIds,
+      searchQuery: 'a1',
+    })
 
     expect(rows.filter((row) => row.kind === 'asset')).toHaveLength(3)
     expect(rows.every((row) => row.kind !== 'header' || row.collapsed === false)).toBe(true)
@@ -105,8 +123,14 @@ describe('buildDocRows', () => {
 
   it('marks each row with a key that stays unique when one asset belongs to two documents', () => {
     const shared = createAsset('shared.png')
-    const groupOne = createGroup({ id: 'doc-1', assetNames: [] })
-    const groupTwo = createGroup({ id: 'doc-2', assetNames: [] })
+    const groupOne = createGroup({
+      id: 'doc-1',
+      assetNames: [],
+    })
+    const groupTwo = createGroup({
+      id: 'doc-2',
+      assetNames: [],
+    })
     groupOne.assets = [shared]
     groupOne.assetCount = 1
     groupTwo.assets = [shared]
@@ -135,7 +159,10 @@ describe('buildDocRows', () => {
   })
 
   it('skips the column header when a group has no assets to list', () => {
-    const emptyGroup = createGroup({ id: 'doc-empty', assetNames: [] })
+    const emptyGroup = createGroup({
+      id: 'doc-empty',
+      assetNames: [],
+    })
     const rows = buildDocRows([emptyGroup])
 
     expect(rows.map((row) => row.kind)).toEqual(['header', 'gap'])
@@ -153,7 +180,7 @@ describe('buildDocRows', () => {
       GROUP_B,
     ])
     expect(assetRows.map((row) => row.group.assets[row.indexInGroup].name)).toEqual(
-      assetRows.map((row) => row.asset.name)
+      assetRows.map((row) => row.asset.name),
     )
 
     const subheaderGroups = rows

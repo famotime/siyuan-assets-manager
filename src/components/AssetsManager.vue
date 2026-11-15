@@ -1,20 +1,36 @@
 <template>
-  <div ref="containerEl" class="assets-manager-container" style="position: relative;">
+  <div
+    ref="containerEl"
+    class="assets-manager-container"
+    style="position: relative;"
+  >
     <!-- 顶部综合控制区 (两段式高信噪比布局) -->
-    <div class="header" :class="{ 'header--tab': isTabMode }">
+    <div
+      class="header"
+      :class="{ 'header--tab': isTabMode }"
+    >
       <!-- 第一层：品牌、实时指标胶囊与核心操作图标群 -->
       <div class="header__top-row">
         <div class="header__title-group">
           <h2>{{ t('common.appTitle') }}</h2>
-          <div class="header-summary-badge" v-if="assets.length > 0">
-            <span class="summary-count">{{ t('main.itemCount', { shown: sortedAssets.length, total: assets.length }) }}</span>
+          <div
+            v-if="assets.length > 0"
+            class="header-summary-badge"
+          >
+            <span class="summary-count">{{ t('main.itemCount', {
+              shown: sortedAssets.length,
+              total: assets.length,
+            }) }}</span>
             <span class="summary-dot">·</span>
             <span class="summary-size">{{ statFillActive ? '≈ ' : '' }}{{ totalAssetsSizeText }}</span>
           </div>
         </div>
 
         <div class="header__top-actions">
-          <span class="refresh-time" :title="t('main.lastRefreshTitle')">
+          <span
+            class="refresh-time"
+            :title="t('main.lastRefreshTitle')"
+          >
             {{ t('main.lastRefresh', { time: lastRefreshText }) }}
           </span>
 
@@ -25,7 +41,10 @@
             :title="t('main.statFillTitle')"
           >
             <span class="stat-fill-progress-bar">
-              <span class="stat-fill-progress-fill" :style="{ width: statFillPercent + '%' }"></span>
+              <span
+                class="stat-fill-progress-fill"
+                :style="{ width: `${statFillPercent}%` }"
+              ></span>
             </span>
             <span>{{ t('main.statFillProgress', { progress: statFillProgressText }) }}</span>
           </span>
@@ -34,10 +53,14 @@
             <!-- 刷新（引用分析中/降级态也可用，scanSession 保证旧结果被丢弃） -->
             <button
               class="am-action-btn am-action-btn--refresh am-action-btn--with-text b3-tooltips b3-tooltips__s"
-              @click="handleRefreshClick"
               :aria-label="t('main.refreshListAria')"
+              @click="handleRefreshClick"
             >
-              <RotateCw :size="14" :class="{ spinning: loading }" style="fill: none !important;" />
+              <RotateCw
+                :size="14"
+                :class="{ spinning: loading }"
+                style="fill: none !important;"
+              />
               <span>{{ t('common.refresh') }}</span>
             </button>
 
@@ -45,39 +68,51 @@
             <template v-if="selectedNames.size > 0">
               <button
                 class="am-action-btn am-action-btn--batch-delete am-action-btn--with-text b3-tooltips b3-tooltips__s"
-                @click="handleBatchDelete"
                 :disabled="refsPending"
                 :aria-label="refsPending ? t('main.refsPendingNoDeleteAria') : t('main.batchDeleteAria', { count: selectedNames.size })"
+                @click="handleBatchDelete"
               >
-                <Trash2 :size="14" style="fill: none !important;" />
+                <Trash2
+                  :size="14"
+                  style="fill: none !important;"
+                />
                 <span>{{ t('main.batchDeleteBtn') }}</span>
               </button>
               <button
                 class="am-action-btn am-action-btn--cancel am-action-btn--with-text b3-tooltips b3-tooltips__s"
-                @click="clearSelection"
                 :aria-label="t('main.cancelSelectionAria')"
+                @click="clearSelection"
               >
-                <XSquare :size="14" style="fill: none !important;" />
+                <XSquare
+                  :size="14"
+                  style="fill: none !important;"
+                />
                 <span>{{ t('common.cancel') }}</span>
               </button>
             </template>
             <template v-else>
               <button
                 class="am-action-btn am-action-btn--dedup am-action-btn--with-text b3-tooltips b3-tooltips__s"
-                @click="handleOpenDeduplicate"
                 :disabled="refsPending"
                 :aria-label="t('main.dedupAria')"
+                @click="handleOpenDeduplicate"
               >
-                <CopyMinus :size="14" style="fill: none !important;" />
+                <CopyMinus
+                  :size="14"
+                  style="fill: none !important;"
+                />
                 <span>{{ t('main.dedupBtn') }}</span>
               </button>
               <button
                 class="am-action-btn am-action-btn--clean am-action-btn--with-text b3-tooltips b3-tooltips__s"
-                @click="handleUnifiedCleanup"
                 :disabled="refsPending"
                 :aria-label="t('main.cleanupAria')"
+                @click="handleUnifiedCleanup"
               >
-                <Trash2 :size="14" style="fill: none !important;" />
+                <Trash2
+                  :size="14"
+                  style="fill: none !important;"
+                />
                 <span>{{ t('main.cleanupBtn') }}</span>
               </button>
             </template>
@@ -85,10 +120,13 @@
             <!-- 日志 -->
             <button
               class="am-action-btn am-action-btn--history am-action-btn--with-text b3-tooltips b3-tooltips__sw"
-              @click="historyDialogVisible = true"
               :aria-label="t('main.historyAria')"
+              @click="historyDialogVisible = true"
             >
-              <History :size="14" style="fill: none !important;" />
+              <History
+                :size="14"
+                style="fill: none !important;"
+              />
               <span>{{ t('main.historyBtn') }}</span>
             </button>
           </div>
@@ -104,77 +142,135 @@
               type="button"
               class="am-btn am-btn--icon b3-tooltips b3-tooltips__s"
               :class="{ 'is-active': viewMode === 'flat' }"
-              @click="setViewMode('flat')"
               :aria-label="t('main.viewModeFlat')"
+              @click="setViewMode('flat')"
             >
-              <LayoutList :size="15" style="fill: none !important;" />
+              <LayoutList
+                :size="15"
+                style="fill: none !important;"
+              />
             </button>
             <button
               type="button"
               class="am-btn am-btn--icon b3-tooltips b3-tooltips__s"
               :class="{ 'is-active': viewMode === 'doc' }"
-              @click="setViewMode('doc')"
               :aria-label="t('main.viewModeDoc')"
+              @click="setViewMode('doc')"
             >
-              <FolderTree :size="15" style="fill: none !important;" />
+              <FolderTree
+                :size="15"
+                style="fill: none !important;"
+              />
             </button>
           </div>
 
           <!-- 搜索输入舱 -->
           <div class="search-capsule">
-            <Search :size="13" class="search-icon" style="fill: none !important;" />
-            <input 
-              v-model="searchQuery" 
-              type="text" 
+            <Search
+              :size="13"
+              class="search-icon"
+              style="fill: none !important;"
+            />
+            <input
+              v-model="searchQuery"
+              type="text"
               :placeholder="viewMode === 'doc' ? t('main.searchPlaceholderDoc') : t('main.searchPlaceholder')"
               class="am-input search-input"
             />
             <button
               v-if="searchQuery"
               class="search-clear-btn"
-              @click="searchQuery = ''"
               :aria-label="t('main.clearSearchAria')"
+              @click="searchQuery = ''"
             >
-              <X :size="12" style="fill: none !important;" />
+              <X
+                :size="12"
+                style="fill: none !important;"
+              />
             </button>
           </div>
 
           <!-- 属性过滤下拉 -->
-          <select v-model="filterType" class="am-input filter-select">
-            <option value="all">{{ t('main.filterAll') }}</option>
-            <option value="reeditable">{{ t('main.filterReeditable') }}</option>
-            <option value="original">{{ t('main.filterOriginal') }}</option>
-            <option value="unreferenced">{{ t('main.filterUnreferenced') }}</option>
-            <option value="missing">{{ missingAssetsCount > 0 ? t('main.filterMissingCount', { count: missingAssetsCount }) : t('main.filterMissing') }}</option>
-            <option value="canvas">{{ t('main.filterCanvas') }}</option>
-            <option value="large">{{ t('main.filterLarge') }}</option>
+          <select
+            v-model="filterType"
+            class="am-input filter-select"
+          >
+            <option value="all">
+              {{ t('main.filterAll') }}
+            </option>
+            <option value="reeditable">
+              {{ t('main.filterReeditable') }}
+            </option>
+            <option value="original">
+              {{ t('main.filterOriginal') }}
+            </option>
+            <option value="unreferenced">
+              {{ t('main.filterUnreferenced') }}
+            </option>
+            <option value="missing">
+              {{ missingAssetsCount > 0 ? t('main.filterMissingCount', { count: missingAssetsCount }) : t('main.filterMissing') }}
+            </option>
+            <option value="canvas">
+              {{ t('main.filterCanvas') }}
+            </option>
+            <option value="large">
+              {{ t('main.filterLarge') }}
+            </option>
           </select>
         </div>
 
         <!-- 文档归类模式专属控制器：文档排序与全部展开/折叠 -->
-        <div class="toolbar-right" v-if="viewMode === 'doc'">
-          <select v-model="docSortField" class="am-input doc-sort-select">
-            <option value="totalSize">{{ t('main.docSortBySize') }}</option>
-            <option value="assetCount">{{ t('main.docSortByCount') }}</option>
-            <option value="name">{{ t('main.docSortByName') }}</option>
+        <div
+          v-if="viewMode === 'doc'"
+          class="toolbar-right"
+        >
+          <select
+            v-model="docSortField"
+            class="am-input doc-sort-select"
+          >
+            <option value="totalSize">
+              {{ t('main.docSortBySize') }}
+            </option>
+            <option value="assetCount">
+              {{ t('main.docSortByCount') }}
+            </option>
+            <option value="name">
+              {{ t('main.docSortByName') }}
+            </option>
           </select>
           <button
             type="button"
             class="am-btn am-btn--icon b3-tooltips b3-tooltips__s"
-            @click="toggleDocSortOrder"
             :aria-label="docSortOrder === 'desc' ? t('main.docSortDescAria') : t('main.docSortAscAria')"
+            @click="toggleDocSortOrder"
           >
-            <ArrowDownNarrowWide v-if="docSortOrder === 'desc'" :size="16" style="fill: none !important;" />
-            <ArrowUpNarrowWide v-else :size="16" style="fill: none !important;" />
+            <ArrowDownNarrowWide
+              v-if="docSortOrder === 'desc'"
+              :size="16"
+              style="fill: none !important;"
+            />
+            <ArrowUpNarrowWide
+              v-else
+              :size="16"
+              style="fill: none !important;"
+            />
           </button>
           <button
             type="button"
             class="am-btn am-btn--icon b3-tooltips b3-tooltips__sw"
-            @click="toggleAllDocGroups"
             :aria-label="isAllGroupsCollapsed ? t('main.expandAllDocsAria') : t('main.collapseAllDocsAria')"
+            @click="toggleAllDocGroups"
           >
-            <ChevronsDownUp v-if="!isAllGroupsCollapsed" :size="16" style="fill: none !important;" />
-            <ChevronsUpDown v-else :size="16" style="fill: none !important;" />
+            <ChevronsDownUp
+              v-if="!isAllGroupsCollapsed"
+              :size="16"
+              style="fill: none !important;"
+            />
+            <ChevronsUpDown
+              v-else
+              :size="16"
+              style="fill: none !important;"
+            />
           </button>
         </div>
       </div>
@@ -188,11 +284,18 @@
         type="button"
         class="category-pill"
         :class="{ 'is-active': activeCategory === card.key }"
-        @click="handleCategoryClick(card.key)"
         :title="activeCategory === card.key && card.key !== 'all' ? t('main.categoryUnfilterTitle', { label: categoryLabel(card) }) : t('main.categoryFilterTitle', { label: categoryLabel(card) })"
+        @click="handleCategoryClick(card.key)"
       >
-        <span class="pill-icon" :style="{ color: card.color }">
-          <component :is="card.icon" :size="14" style="fill: none !important;" />
+        <span
+          class="pill-icon"
+          :style="{ color: card.color }"
+        >
+          <component
+            :is="card.icon"
+            :size="14"
+            style="fill: none !important;"
+          />
         </span>
         <span class="pill-label">{{ categoryLabel(card) }}</span>
         <span class="pill-badge">{{ categoryStats[card.key]?.count || 0 }}</span>
@@ -202,11 +305,24 @@
 
     <!-- 已有数据时刷新不卸载列表，否则每次刷新都会丢掉滚动位置并整表重建；
          空列表且扫描失败时优先显示错误与重试，而不是渲染一个空列表 -->
-    <div class="main-content" v-if="assets.length > 0 || (!loading && !scanError)">
+    <div
+      v-if="assets.length > 0 || (!loading && !scanError)"
+      class="main-content"
+    >
       <!-- 引用关系仍在后台分析：先渲染文件列表，但清理/删除类操作在此之前一律禁用 -->
-      <div v-if="refsPending && !loading" class="refs-pending-banner">
-        <RotateCw :size="13" class="spinning" style="fill: none !important;" />
-        <span>{{ t('main.refsPendingStatus', { phase: scanPhaseLabel || t('main.analyzingRefs'), time: scanElapsedText }) }}</span>
+      <div
+        v-if="refsPending && !loading"
+        class="refs-pending-banner"
+      >
+        <RotateCw
+          :size="13"
+          class="spinning"
+          style="fill: none !important;"
+        />
+        <span>{{ t('main.refsPendingStatus', {
+          phase: scanPhaseLabel || t('main.analyzingRefs'),
+          time: scanElapsedText,
+        }) }}</span>
         <span class="refs-pending-hint">{{ t('main.refsPendingHint') }}</span>
       </div>
 
@@ -252,22 +368,42 @@
         @hide-preview="handleHidePreview"
       />
     </div>
-    
-    <div v-else class="loading-state">
+
+    <div
+      v-else
+      class="loading-state"
+    >
       <template v-if="scanError">
         <div class="loading-error">
-          <AlertCircle :size="18" style="fill: none !important;" />
+          <AlertCircle
+            :size="18"
+            style="fill: none !important;"
+          />
           <span>{{ t('main.scanFailedWith', { message: scanError }) }}</span>
-          <button class="am-btn am-btn--sm" @click="handleRefreshClick">{{ t('common.retry') }}</button>
+          <button
+            class="am-btn am-btn--sm"
+            @click="handleRefreshClick"
+          >
+            {{ t('common.retry') }}
+          </button>
         </div>
       </template>
       <template v-else>
         <div class="loading-progress">
-          <RotateCw :size="16" class="spinning" style="fill: none !important;" />
+          <RotateCw
+            :size="16"
+            class="spinning"
+            style="fill: none !important;"
+          />
           <span>{{ scanPhaseLabel || t('main.scanningDefault') }}</span>
-          <span v-if="scanElapsed > 0" class="loading-elapsed">{{ t('main.elapsedTime', { time: scanElapsedText }) }}</span>
+          <span
+            v-if="scanElapsed > 0"
+            class="loading-elapsed"
+          >{{ t('main.elapsedTime', { time: scanElapsedText }) }}</span>
         </div>
-        <div class="loading-hint">{{ t('main.loadingHint') }}</div>
+        <div class="loading-hint">
+          {{ t('main.loadingHint') }}
+        </div>
       </template>
     </div>
 
@@ -296,7 +432,10 @@
     />
 
     <!-- 底部悬浮批量操作浮岛 (就近操作，提升大屏长列表人机工效) -->
-    <div v-if="selectedNames.size > 0" class="am-batch-floating-dock">
+    <div
+      v-if="selectedNames.size > 0"
+      class="am-batch-floating-dock"
+    >
       <div class="am-batch-floating-dock__info">
         <span>{{ t('main.selectedCountPrefix') }} <strong class="am-batch-floating-dock__count">{{ selectedNames.size }}</strong> {{ t('main.selectedCountSuffix', { n: selectedNames.size }) }}</span>
         <span>({{ selectedSummary.sizeText }})</span>
@@ -306,19 +445,22 @@
         <button
           type="button"
           class="am-btn am-btn--sm am-btn--ghost"
-          @click="clearSelection"
           :aria-label="t('main.clearSelectionAria')"
+          @click="clearSelection"
         >
           {{ t('main.cancelSelectionBtn') }}
         </button>
         <button
           type="button"
           class="am-btn am-btn--sm am-btn--danger"
-          @click="handleBatchDelete"
           :disabled="refsPending"
           :aria-label="refsPending ? t('main.refsPendingNoDeleteAria') : t('main.batchDeleteConfirmAria', { count: selectedNames.size })"
+          @click="handleBatchDelete"
         >
-          <Trash2 :size="13" style="fill: none !important;" />
+          <Trash2
+            :size="13"
+            style="fill: none !important;"
+          />
           <span>{{ t('main.batchDeleteBtn') }}</span>
         </button>
       </div>
@@ -327,39 +469,56 @@
 </template>
 
 <script setup lang="ts">
-import { ref, shallowRef, triggerRef, computed, nextTick, onMounted, onUnmounted, watch } from 'vue';
-import { Menu } from 'siyuan';
-import { openBlockRefInTab } from '../utils/doc-jump';
+import type { CatalogInventory } from '../utils/asset-catalog'
+import type {
+  AssetCategory,
+  AssetFilterType,
+  AssetSortField,
+  AssetSortOrder,
+  DocReferenceGroup,
+  DocSortField,
+  DocSortOrder,
+} from '../utils/asset-list'
+import type { AssetTargetedUpdateDetail } from '../utils/asset-targeted-update'
+import type { CatalogSnapshot } from '../utils/catalog-snapshot'
+import type { AssetInfo } from '../utils/siyuan-db'
 import {
-  Files,
-  Image,
-  FileText,
-  Music,
-  Video,
-  Archive,
   AlertCircle,
-  History,
-  LayoutList,
-  FolderTree,
-  ChevronsDownUp,
-  ChevronsUpDown,
+  Archive,
   ArrowDownNarrowWide,
   ArrowUpNarrowWide,
-  RotateCw,
+  ChevronsDownUp,
+  ChevronsUpDown,
   CopyMinus,
-  Trash2,
-  XSquare,
+  Files,
+  FileText,
+  FolderTree,
+  History,
+  Image,
+  LayoutList,
+  Music,
+  RotateCw,
   Search,
+  Trash2,
+  Video,
   X,
-} from 'lucide-vue-next';
-import { getNotebookMap, isCanvasRef, isStandaloneDatabaseRef, type AssetInfo } from '../utils/siyuan-db';
+  XSquare,
+} from 'lucide-vue-next'
+import { Menu } from 'siyuan'
 import {
-  applyTargetedAssetUpdate as applyTargetedAssetUpdateToList,
-  type AssetTargetedUpdateDetail,
-} from '../utils/asset-targeted-update';
-import { filterExistingBlockIds } from '../utils/siyuan-block';
+  computed,
+  onMounted,
+  onUnmounted,
+  ref,
+  shallowRef,
+  triggerRef,
+  watch,
+} from 'vue'
+import { t } from '@/i18n'
+import { pushMsg } from '../api'
 import {
   applyCatalogBlockDelta,
+
   emptyReferenceData,
   fetchCatalogBlockDelta,
   fetchCatalogFiles,
@@ -373,115 +532,131 @@ import {
   resolveCatalogInventoryFromSources,
   resolveCatalogPipelineFromEntries,
   setCachedCatalogInventory,
-  type CatalogInventory,
-} from '../utils/asset-catalog';
+} from '../utils/asset-catalog'
 import {
-  buildCatalogWatermark,
-  loadCatalogSnapshot,
-  overlaySnapshotFileStats,
-  saveCatalogSnapshot,
-  saveCatalogStatCache,
-  type CatalogSnapshot,
-} from '../utils/catalog-snapshot';
-import { readOriginalImage } from '../utils/file-system';
-import { defaultStorage } from '../utils/storage';
-import {
-  buildSingleDeleteConfirmMessage,
-  buildBatchDeleteConfirmMessage,
-  buildUnifiedCleanupConfirmMessage,
-  executeSingleAssetDeletion,
-  executeBatchAssetsDeletion,
-  executeUnifiedCleanup,
-} from '../utils/cleanup-workflow';
-import {
+  applyPinnedDocOrder,
+
+
+
+
   calculateBatchDeleteSummary,
   calculateCategoryStats,
   calculateTotalCleanup,
+
+
+
+
   filterAssets,
   formatAssetSize,
   formatAssetTime,
+  groupAssetsByDocument,
+  groupReferencesByDoc,
   isImageAsset,
   isPlayableAudioAsset,
   isPlayableVideoAsset,
   sortAssets,
-  groupReferencesByDoc,
-  groupAssetsByDocument,
-  applyPinnedDocOrder,
-  type AssetCategory,
-  type AssetFilterType,
-  type AssetSortField,
-  type AssetSortOrder,
-  type DocAssetGroup,
-  type DocReferenceGroup,
-  type DocSortField,
-  type DocSortOrder,
-} from '../utils/asset-list';
-import { showConfirm } from '../utils/confirm';
-import { pushMsg } from '../api';
-import { t } from '@/i18n';
-import { error } from '../utils/logger';
-import VirtualAssetList from './VirtualAssetList.vue';
-import DocumentAssetGroupList from './DocumentAssetGroupList.vue';
-import DeduplicateDialog from './DeduplicateDialog.vue';
-import DeletionHistoryDialog from './DeletionHistoryDialog.vue';
-import AssetMediaPreview from './AssetMediaPreview.vue';
+} from '../utils/asset-list'
+import {
+  applyTargetedAssetUpdate as applyTargetedAssetUpdateToList,
+
+} from '../utils/asset-targeted-update'
+import {
+  buildCatalogWatermark,
+
+  loadCatalogSnapshot,
+  overlaySnapshotFileStats,
+  saveCatalogSnapshot,
+  saveCatalogStatCache,
+} from '../utils/catalog-snapshot'
+import {
+  buildBatchDeleteConfirmMessage,
+  buildSingleDeleteConfirmMessage,
+  buildUnifiedCleanupConfirmMessage,
+  executeBatchAssetsDeletion,
+  executeSingleAssetDeletion,
+  executeUnifiedCleanup,
+} from '../utils/cleanup-workflow'
+import { showConfirm } from '../utils/confirm'
+import { openBlockRefInTab } from '../utils/doc-jump'
+import { readOriginalImage } from '../utils/file-system'
+import { error } from '../utils/logger'
+import { filterExistingBlockIds } from '../utils/siyuan-block'
+import {
+
+  getNotebookMap,
+  isCanvasRef,
+  isStandaloneDatabaseRef,
+} from '../utils/siyuan-db'
+import { defaultStorage } from '../utils/storage'
+import AssetMediaPreview from './AssetMediaPreview.vue'
+import DeduplicateDialog from './DeduplicateDialog.vue'
+import DeletionHistoryDialog from './DeletionHistoryDialog.vue'
+import DocumentAssetGroupList from './DocumentAssetGroupList.vue'
+import VirtualAssetList from './VirtualAssetList.vue'
 
 const props = withDefaults(
   defineProps<{
-    isTabMode?: boolean;
+    isTabMode?: boolean
   }>(),
   {
     isTabMode: false,
-  }
-);
+  },
+)
 
 // 9.8 万资源必须用 shallowRef：深度响应式代理会让每次列表刷新（filter/sort/统计）
 // 的属性访问都过 Proxy 拦截，单轮全量重算达数百毫秒，后台补全期间反复触发即冻结界面。
 // 元素属性的就地变更由变更方显式 triggerRef 通知；数组整体替换天然触发。
-const assets = shallowRef<AssetInfo[]>([]);
-const loading = ref(false);
+const assets = shallowRef<AssetInfo[]>([])
+const loading = ref(false)
 // 引用关系分析是否仍在后台进行（期间列表仅含文件信息，清理/删除类操作被禁用）
-const refsPending = ref(false);
+const refsPending = ref(false)
 // 列表当前展示的引用关系来自持久化快照（秒开渲染）：
 // 引用数可照常显示，但数据存在过期窗口，危险操作仍由 refsPending 禁用
-const refsFromSnapshot = ref(false);
+const refsFromSnapshot = ref(false)
 // 后台 size 补全是否仍在进行（期间体积统计为部分和，显示 ≈ 前缀提示）
-const statFillActive = ref(false);
+const statFillActive = ref(false)
 // 补全进度（done/total 来自 fill 的节流 onProgress），null 表示尚未开始计数
-const statFillProgress = ref<{ done: number, total: number } | null>(null);
+const statFillProgress = ref<{ done: number, total: number } | null>(null)
 const statFillProgressText = computed(() => {
-  const p = statFillProgress.value;
-  if (!p || !p.total) return t('common.preparing');
-  const pct = Math.min(100, Math.floor((p.done / p.total) * 100));
-  return t('main.statFillCounts', { done: p.done.toLocaleString(), total: p.total.toLocaleString(), pct });
-});
+  const p = statFillProgress.value
+  if (!p || !p.total) return t('common.preparing')
+  const pct = Math.min(100, Math.floor((p.done / p.total) * 100))
+  return t('main.statFillCounts', {
+    done: p.done.toLocaleString(),
+    total: p.total.toLocaleString(),
+    pct,
+  })
+})
 const statFillPercent = computed(() => {
-  const p = statFillProgress.value;
-  if (!p || !p.total) return 0;
-  return Math.min(100, Math.floor((p.done / p.total) * 100));
-});
+  const p = statFillProgress.value
+  if (!p || !p.total) return 0
+  return Math.min(100, Math.floor((p.done / p.total) * 100))
+})
 // 扫描阶段文案与耗时（替代原先一句静态的"正在扫描"，让用户能判断是否卡死）
-const scanPhaseLabel = ref('');
-const scanElapsed = ref(0);
-const scanError = ref<string | null>(null);
+const scanPhaseLabel = ref('')
+const scanElapsed = ref(0)
+const scanError = ref<string | null>(null)
 const scanElapsedText = computed(() => {
-  const s = scanElapsed.value;
-  if (s < 60) return t('main.durationSeconds', { n: s });
-  return t('main.durationMinutes', { m: Math.floor(s / 60), s: s % 60 });
-});
-let scanTimer: number | null = null;
-let scanSession = 0;
+  const s = scanElapsed.value
+  if (s < 60) return t('main.durationSeconds', { n: s })
+  return t('main.durationMinutes', {
+    m: Math.floor(s / 60),
+    s: s % 60,
+  })
+})
+let scanTimer: number | null = null
+let scanSession = 0
 // 最近一次成功扫描的快照上下文：stat 补全完成后用它重写快照，
 // 把补全出的 size 持久化（否则每次重开都要从零重填，体积统计长期偏小）
 let snapshotContext: {
-  watermark: string,
-  files: Array<{ name: string, size: number, updated: number, isDir: boolean }>,
-  entries: Map<string, any>,
-} | null = null;
+  watermark: string
+  files: Array<{ name: string, size: number, updated: number, isDir: boolean }>
+  entries: Map<string, any>
+} | null = null
 
 function persistCatalogSnapshot() {
-  if (!snapshotContext) return;
-  const ctx = snapshotContext;
+  if (!snapshotContext) return
+  const ctx = snapshotContext
   // 延后一拍：完整快照序列化 20MB+ 需 1~3 秒主线程，不能与列表大刷新同帧叠加
   window.setTimeout(() => {
     void saveCatalogSnapshot({
@@ -489,323 +664,357 @@ function persistCatalogSnapshot() {
       watermark: ctx.watermark,
       files: overlaySnapshotFileStats(ctx.files, assets.value),
       entries: ctx.entries,
-    });
-  }, 0);
+    })
+  }, 0)
 }
 
 function startScanTimer() {
-  stopScanTimer();
-  scanElapsed.value = 0;
+  stopScanTimer()
+  scanElapsed.value = 0
   scanTimer = window.setInterval(() => {
-    scanElapsed.value += 1;
-  }, 1000);
+    scanElapsed.value += 1
+  }, 1000)
 }
 
 function stopScanTimer() {
   if (scanTimer !== null) {
-    clearInterval(scanTimer);
-    scanTimer = null;
+    clearInterval(scanTimer)
+    scanTimer = null
   }
 }
 // 最近一次成功从数据库载入资源列表的时刻，首次载入完成前显示占位符
-const lastRefreshedAt = ref<number | null>(null);
+const lastRefreshedAt = ref<number | null>(null)
 const lastRefreshText = computed(() =>
-  lastRefreshedAt.value ? formatAssetTime(lastRefreshedAt.value) : '—'
-);
+  lastRefreshedAt.value ? formatAssetTime(lastRefreshedAt.value) : '—',
+)
 const totalAssetsSizeText = computed(() => {
-  const total = assets.value.reduce((sum, a) => sum + (a.size || 0), 0);
-  return formatAssetSize(total);
-});
-const deduplicateVisible = ref(false);
-const historyDialogVisible = ref(false);
-const searchQuery = ref('');
-const filterType = ref<AssetFilterType>('all');
-const missingAssetsCount = computed(() => assets.value.filter(a => a.isMissing).length);
-const activeCategory = ref<AssetCategory>('all');
+  const total = assets.value.reduce((sum, a) => sum + (a.size || 0), 0)
+  return formatAssetSize(total)
+})
+const deduplicateVisible = ref(false)
+const historyDialogVisible = ref(false)
+const searchQuery = ref('')
+const filterType = ref<AssetFilterType>('all')
+const missingAssetsCount = computed(() => assets.value.filter((a) => a.isMissing).length)
+const activeCategory = ref<AssetCategory>('all')
 
 function handleOpenDeduplicate() {
-  deduplicateVisible.value = true;
+  deduplicateVisible.value = true
 }
 
 // 6 大分类全局统计与卡片配置
-const categoryStats = computed(() => calculateCategoryStats(assets.value));
+const categoryStats = computed(() => calculateCategoryStats(assets.value))
 
 const categoryCards = computed(() => [
-  { key: 'all' as AssetCategory, labelKey: 'common.all', icon: Files, color: 'var(--am-cat-all)' },
-  { key: 'image' as AssetCategory, labelKey: 'main.categoryImage', icon: Image, color: 'var(--am-cat-image)' },
-  { key: 'document' as AssetCategory, labelKey: 'main.categoryDocument', icon: FileText, color: 'var(--am-cat-doc)' },
-  { key: 'audio' as AssetCategory, labelKey: 'main.categoryAudio', icon: Music, color: 'var(--am-cat-audio)' },
-  { key: 'video' as AssetCategory, labelKey: 'main.categoryVideo', icon: Video, color: 'var(--am-cat-video)' },
-  { key: 'archive' as AssetCategory, labelKey: 'main.categoryArchive', icon: Archive, color: 'var(--am-cat-archive)' },
-]);
+  {
+    key: 'all' as AssetCategory,
+    labelKey: 'common.all',
+    icon: Files,
+    color: 'var(--am-cat-all)',
+  },
+  {
+    key: 'image' as AssetCategory,
+    labelKey: 'main.categoryImage',
+    icon: Image,
+    color: 'var(--am-cat-image)',
+  },
+  {
+    key: 'document' as AssetCategory,
+    labelKey: 'main.categoryDocument',
+    icon: FileText,
+    color: 'var(--am-cat-doc)',
+  },
+  {
+    key: 'audio' as AssetCategory,
+    labelKey: 'main.categoryAudio',
+    icon: Music,
+    color: 'var(--am-cat-audio)',
+  },
+  {
+    key: 'video' as AssetCategory,
+    labelKey: 'main.categoryVideo',
+    icon: Video,
+    color: 'var(--am-cat-video)',
+  },
+  {
+    key: 'archive' as AssetCategory,
+    labelKey: 'main.categoryArchive',
+    icon: Archive,
+    color: 'var(--am-cat-archive)',
+  },
+])
 
 function categoryLabel(card: { labelKey: string }): string {
-  return t(card.labelKey);
+  return t(card.labelKey)
 }
 
 function handleCategoryClick(cat: AssetCategory) {
   if (activeCategory.value === cat && cat !== 'all') {
-    activeCategory.value = 'all';
+    activeCategory.value = 'all'
   } else {
-    activeCategory.value = cat;
+    activeCategory.value = cat
   }
 }
 
 // 视图模式与持久化偏好
-const VIEW_MODE_STORAGE_KEY = 'siyuan-assets-manager-view-mode';
-const viewMode = ref<'flat' | 'doc'>((localStorage.getItem(VIEW_MODE_STORAGE_KEY) as 'flat' | 'doc') || 'flat');
+const VIEW_MODE_STORAGE_KEY = 'siyuan-assets-manager-view-mode'
+const viewMode = ref<'flat' | 'doc'>((localStorage.getItem(VIEW_MODE_STORAGE_KEY) as 'flat' | 'doc') || 'flat')
 
 function setViewMode(mode: 'flat' | 'doc') {
-  viewMode.value = mode;
+  viewMode.value = mode
   try {
-    localStorage.setItem(VIEW_MODE_STORAGE_KEY, mode);
+    localStorage.setItem(VIEW_MODE_STORAGE_KEY, mode)
   } catch (e) {}
 }
 
 // 引用关系未就绪时文档归类视图没有分组依据（一切引用都是 0），临时回落平铺视图；
 // 快照渲染虽有过期窗口但引用数据完整，允许文档归类视图。
 const effectiveViewMode = computed<'flat' | 'doc'>(() =>
-  refsPending.value && !refsFromSnapshot.value ? 'flat' : viewMode.value
-);
+  refsPending.value && !refsFromSnapshot.value ? 'flat' : viewMode.value,
+)
 
 // 排序状态
-const sortField = ref<AssetSortField>('size');
-const sortOrder = ref<AssetSortOrder>('desc');
+const sortField = ref<AssetSortField>('size')
+const sortOrder = ref<AssetSortOrder>('desc')
 
 // 文档卡片排序与折叠状态
-const docSortField = ref<DocSortField>('totalSize');
-const docSortOrder = ref<DocSortOrder>('desc');
+const docSortField = ref<DocSortField>('totalSize')
+const docSortOrder = ref<DocSortOrder>('desc')
 
 // 折叠状态由本组件持有，使切换视图与资源增删都不丢失用户操作（面板关闭时才随之重置）
-const collapsedDocIds = ref<Set<string>>(new Set());
-const hasInitializedCollapse = ref(false);
+const collapsedDocIds = ref<Set<string>>(new Set())
+const hasInitializedCollapse = ref(false)
 
 // 文档卡片顺序冻结：仅在显式刷新或切换排序字段时重新捕获，避免删除/编辑资源后卡片跳位
-const pinnedDocOrder = ref<string[] | null>(null);
+const pinnedDocOrder = ref<string[] | null>(null)
 
 function toggleDocSortOrder() {
-  docSortOrder.value = docSortOrder.value === 'desc' ? 'asc' : 'desc';
+  docSortOrder.value = docSortOrder.value === 'desc' ? 'asc' : 'desc'
 }
 
 // 多选状态
-const selectedNames = ref<Set<string>>(new Set());
-const selectedSummary = computed(() => calculateBatchDeleteSummary(assets.value, selectedNames.value));
+const selectedNames = ref<Set<string>>(new Set())
+const selectedSummary = computed(() => calculateBatchDeleteSummary(assets.value, selectedNames.value))
 
-const containerEl = ref<HTMLElement | null>(null);
-const virtualListRef = ref<any>(null);
-const docListRef = ref<any>(null);
+const containerEl = ref<HTMLElement | null>(null)
+const virtualListRef = ref<any>(null)
+const docListRef = ref<any>(null)
 
 // 悬浮大图与音视频预览相关状态
-const previewType = ref<'image' | 'video' | 'audio' | null>(null);
-const previewAsset = ref<AssetInfo | null>(null);
-const previewUrl = ref('');
+const previewType = ref<'image' | 'video' | 'audio' | null>(null)
+const previewAsset = ref<AssetInfo | null>(null)
+const previewUrl = ref('')
 const previewStyle = ref({
   top: '0px',
   left: '0px',
-});
-const mouseX = ref(0);
-const mouseY = ref(0);
-let previewTimeout: number | null = null;
-let previewBlobUrl: string | null = null;
-let hideTimeout: number | null = null;
+})
+const mouseX = ref(0)
+const mouseY = ref(0)
+let previewTimeout: number | null = null
+let previewBlobUrl: string | null = null
+let hideTimeout: number | null = null
 function handleSelectionChange(nextSet: Set<string>) {
-  selectedNames.value = nextSet;
+  selectedNames.value = nextSet
 }
 
 function clearSelection() {
-  selectedNames.value = new Set<string>();
+  selectedNames.value = new Set<string>()
 }
 
 function cleanupPreview() {
   if (previewBlobUrl) {
-    URL.revokeObjectURL(previewBlobUrl);
-    previewBlobUrl = null;
+    URL.revokeObjectURL(previewBlobUrl)
+    previewBlobUrl = null
   }
-  previewUrl.value = '';
-  previewType.value = null;
-  previewAsset.value = null;
+  previewUrl.value = ''
+  previewType.value = null
+  previewAsset.value = null
 }
 
 function cancelHidePreview() {
   if (hideTimeout) {
-    clearTimeout(hideTimeout);
-    hideTimeout = null;
+    clearTimeout(hideTimeout)
+    hideTimeout = null
   }
 }
 
 function scheduleHidePreview(delay: number = 0) {
   if (previewTimeout) {
-    clearTimeout(previewTimeout);
-    previewTimeout = null;
+    clearTimeout(previewTimeout)
+    previewTimeout = null
   }
-  cancelHidePreview();
+  cancelHidePreview()
 
   if (delay <= 0) {
-    cleanupPreview();
+    cleanupPreview()
   } else {
     hideTimeout = window.setTimeout(() => {
-      cleanupPreview();
-      hideTimeout = null;
-    }, delay);
+      cleanupPreview()
+      hideTimeout = null
+    }, delay)
   }
 }
 
 async function handleShowPreview(payload: { event: MouseEvent, asset: AssetInfo, previewSrc?: string }) {
-  const { event, asset, previewSrc } = payload;
-  const isImg = isImageAsset(asset.name) || Boolean(asset.isOriginal);
-  const isVid = isPlayableVideoAsset(asset.name);
-  const isAud = isPlayableAudioAsset(asset.name);
+  const {
+    event,
+    asset,
+    previewSrc,
+  } = payload
+  const isImg = isImageAsset(asset.name) || Boolean(asset.isOriginal)
+  const isVid = isPlayableVideoAsset(asset.name)
+  const isAud = isPlayableAudioAsset(asset.name)
 
-  if (asset.isMissing || (!isImg && !isVid && !isAud)) return;
+  if (asset.isMissing || (!isImg && !isVid && !isAud)) return
 
   // 取消任何待处理的隐藏与老定时器
-  cancelHidePreview();
+  cancelHidePreview()
   if (previewTimeout) {
-    clearTimeout(previewTimeout);
-    previewTimeout = null;
+    clearTimeout(previewTimeout)
+    previewTimeout = null
   }
 
-  mouseX.value = event.clientX;
-  mouseY.value = event.clientY;
+  mouseX.value = event.clientX
+  mouseY.value = event.clientY
 
   previewTimeout = window.setTimeout(async () => {
     // 切换预览前彻底清理上一个媒体元素
-    cleanupPreview();
-    previewAsset.value = asset;
+    cleanupPreview()
+    previewAsset.value = asset
 
     if (isVid) {
-      previewType.value = 'video';
-      const versionQuery = asset.updated ? `?t=${asset.updated}` : '';
-      previewUrl.value = `${encodeURI(`/assets/${asset.name}`)}${versionQuery}`;
+      previewType.value = 'video'
+      const versionQuery = asset.updated ? `?t=${asset.updated}` : ''
+      previewUrl.value = `${encodeURI(`/assets/${asset.name}`)}${versionQuery}`
     } else if (isAud) {
-      previewType.value = 'audio';
-      const versionQuery = asset.updated ? `?t=${asset.updated}` : '';
-      previewUrl.value = `${encodeURI(`/assets/${asset.name}`)}${versionQuery}`;
+      previewType.value = 'audio'
+      const versionQuery = asset.updated ? `?t=${asset.updated}` : ''
+      previewUrl.value = `${encodeURI(`/assets/${asset.name}`)}${versionQuery}`
     } else {
-      previewType.value = 'image';
+      previewType.value = 'image'
       if (asset.isOriginal) {
         if (previewSrc) {
-          previewUrl.value = previewSrc;
+          previewUrl.value = previewSrc
         } else {
           try {
-            const blob = await readOriginalImage(asset.originalStoragePath || asset.name);
+            const blob = await readOriginalImage(asset.originalStoragePath || asset.name)
             if (blob) {
-              previewBlobUrl = URL.createObjectURL(blob);
-              previewUrl.value = previewBlobUrl;
+              previewBlobUrl = URL.createObjectURL(blob)
+              previewUrl.value = previewBlobUrl
             }
           } catch (e) {}
         }
       } else if (asset.isCanvasAsset) {
         if (previewSrc) {
-          previewUrl.value = previewSrc;
+          previewUrl.value = previewSrc
         } else {
           try {
-            const targetPath = asset.canvasAssetStoragePath || asset.name;
-            const blob = await defaultStorage.read(targetPath);
+            const targetPath = asset.canvasAssetStoragePath || asset.name
+            const blob = await defaultStorage.read(targetPath)
             if (blob) {
-              previewBlobUrl = URL.createObjectURL(blob);
-              previewUrl.value = previewBlobUrl;
+              previewBlobUrl = URL.createObjectURL(blob)
+              previewUrl.value = previewBlobUrl
             }
           } catch (e) {}
         }
       } else {
-        const versionQuery = asset.updated ? `?t=${asset.updated}` : '';
-        previewUrl.value = `/assets/${asset.name}${versionQuery}`;
+        const versionQuery = asset.updated ? `?t=${asset.updated}` : ''
+        previewUrl.value = `/assets/${asset.name}${versionQuery}`
       }
     }
-    positionPreview(mouseX.value, mouseY.value);
-  }, 250);
+    positionPreview(mouseX.value, mouseY.value)
+  }, 250)
 }
 
 function handleUpdatePreview(payload: { event: MouseEvent }) {
-  const { event } = payload;
-  mouseX.value = event.clientX;
-  mouseY.value = event.clientY;
+  const { event } = payload
+  mouseX.value = event.clientX
+  mouseY.value = event.clientY
   // 当音视频卡片已展示时，固定坐标不再跟手乱晃，以便用户鼠标平滑移入卡片进行交互
   if (previewUrl.value && previewType.value !== 'audio' && previewType.value !== 'video') {
-    positionPreview(mouseX.value, mouseY.value);
+    positionPreview(mouseX.value, mouseY.value)
   }
 }
 
 function positionPreview(clientX: number, clientY: number) {
-  if (!containerEl.value) return;
-  const containerRect = containerEl.value.getBoundingClientRect();
+  if (!containerEl.value) return
+  const containerRect = containerEl.value.getBoundingClientRect()
 
-  const relativeX = clientX - containerRect.left;
-  const relativeY = clientY - containerRect.top;
+  const relativeX = clientX - containerRect.left
+  const relativeY = clientY - containerRect.top
 
-  const offsetX = 20;
-  const offsetY = 20;
-  let x = relativeX + offsetX;
-  let y = relativeY + offsetY;
+  const offsetX = 20
+  const offsetY = 20
+  let x = relativeX + offsetX
+  let y = relativeY + offsetY
 
-  const safeBound = 420;
+  const safeBound = 420
 
   if (x + safeBound > containerRect.width) {
-    x = relativeX - safeBound - offsetX;
+    x = relativeX - safeBound - offsetX
   }
   if (y + safeBound > containerRect.height) {
-    y = relativeY - safeBound - offsetY;
+    y = relativeY - safeBound - offsetY
   }
 
-  if (x < 0) x = 10;
-  if (y < 0) y = 10;
+  if (x < 0) x = 10
+  if (y < 0) y = 10
 
   previewStyle.value = {
     top: `${y}px`,
     left: `${x}px`,
-  };
+  }
 }
 
 function handleHidePreview() {
   // 如果是可交互的音频或视频卡片，提供 200ms 缓冲桥接延时，方便鼠标平滑移入卡片点击控件
   if (previewType.value === 'audio' || previewType.value === 'video') {
-    scheduleHidePreview(200);
+    scheduleHidePreview(200)
   } else {
-    scheduleHidePreview(0);
+    scheduleHidePreview(0)
   }
 }
 
 function handleKeyDown(event: KeyboardEvent) {
-  const activeTag = (document.activeElement?.tagName || '').toLowerCase();
+  const activeTag = (document.activeElement?.tagName || '').toLowerCase()
   if (activeTag === 'input' || activeTag === 'textarea') {
-    return;
+    return
   }
 
   // Ctrl+A / Cmd+A 全选当前已过滤的全部资源
   if ((event.ctrlKey || event.metaKey) && (event.key === 'a' || event.key === 'A')) {
-    event.preventDefault();
+    event.preventDefault()
     if (viewMode.value === 'doc') {
-      const set = new Set<string>();
+      const set = new Set<string>()
       for (const g of groupedDocAssets.value) {
         for (const a of g.assets) {
-          set.add(a.name);
+          set.add(a.name)
         }
       }
-      selectedNames.value = set;
+      selectedNames.value = set
     } else {
-      selectedNames.value = new Set(sortedAssets.value.map(a => a.name));
+      selectedNames.value = new Set(sortedAssets.value.map((a) => a.name))
     }
-    return;
+    return
   }
 
   // Delete / Backspace 快捷触发批量删除（引用未就绪时禁止，防误删）
   if ((event.key === 'Delete' || event.key === 'Backspace') && selectedNames.value.size > 0) {
     if (refsPending.value) {
-      event.preventDefault();
-      return;
+      event.preventDefault()
+      return
     }
-    event.preventDefault();
-    handleBatchDelete();
+    event.preventDefault()
+    handleBatchDelete()
   }
 }
 
 onUnmounted(() => {
-  handleHidePreview();
-  stopScanTimer();
-  window.removeEventListener('assets-manager-refresh', handleGlobalRefresh);
-  window.removeEventListener('keydown', handleKeyDown);
-});
+  handleHidePreview()
+  stopScanTimer()
+  window.removeEventListener('assets-manager-refresh', handleGlobalRefresh)
+  window.removeEventListener('keydown', handleKeyDown)
+})
 
 /**
  * 两阶段加载：
@@ -814,31 +1023,31 @@ onUnmounted(() => {
  * size/updated 由后台并发 stat 补全，不再阻塞首屏。
  */
 async function loadData(options: { resort?: boolean, force?: boolean } = {}) {
-  const session = ++scanSession;
-  scanError.value = null;
-  stopScanTimer();
+  const session = ++scanSession
+  scanError.value = null
+  stopScanTimer()
 
-  const cached = options.force ? null : getCachedCatalogInventory();
+  const cached = options.force ? null : getCachedCatalogInventory()
   if (cached) {
-    refsPending.value = false;
-    refsFromSnapshot.value = false;
-    applyInventory(cached, options);
-    lastRefreshedAt.value = Date.now();
-    return;
+    refsPending.value = false
+    refsFromSnapshot.value = false
+    applyInventory(cached, options)
+    lastRefreshedAt.value = Date.now()
+    return
   }
 
   // 非强制刷新且存在可用快照：先秒开渲染快照，再后台增量校验
   if (!options.force) {
-    const snapshot = await loadCatalogSnapshot();
-    if (session !== scanSession) return;
+    const snapshot = await loadCatalogSnapshot()
+    if (session !== scanSession) return
     if (snapshot && snapshot.watermark && snapshot.entries.size > 0) {
-      const handled = await runSnapshotIncrementalLoad(session, snapshot, options);
-      if (handled || session !== scanSession) return;
+      const handled = await runSnapshotIncrementalLoad(session, snapshot, options)
+      if (handled || session !== scanSession) return
       // 快速渲染本身失败（快照数据异常）：回退全量扫描
     }
   }
 
-  await runFullScan(session, options);
+  await runFullScan(session, options)
 }
 
 /**
@@ -853,64 +1062,64 @@ async function runSnapshotIncrementalLoad(
 ): Promise<boolean> {
   try {
     // 秒开渲染：快照文件 + 快照引用条目（笔记本名一次轻量调用，保证易读路径完整）
-    const notebookMap = await getNotebookMap().catch(() => new Map<string, string>());
+    const notebookMap = await getNotebookMap().catch(() => new Map<string, string>())
     const quickInventory = resolveCatalogPipelineFromEntries(
       snapshot.files,
       Array.from(snapshot.entries.values()),
       [],
       [],
       notebookMap,
-    );
-    if (session !== scanSession) return true;
-    refsPending.value = true;
-    refsFromSnapshot.value = true;
-    applyInventory(quickInventory, options);
-    lastRefreshedAt.value = Date.now();
-    loading.value = false;
-    startScanTimer();
-    scanPhaseLabel.value = t('main.snapshotVerifying', { time: formatAssetTime(snapshot.savedAt) });
+    )
+    if (session !== scanSession) return true
+    refsPending.value = true
+    refsFromSnapshot.value = true
+    applyInventory(quickInventory, options)
+    lastRefreshedAt.value = Date.now()
+    loading.value = false
+    startScanTimer()
+    scanPhaseLabel.value = t('main.snapshotVerifying', { time: formatAssetTime(snapshot.savedAt) })
   } catch (err) {
-    error('Failed to render catalog snapshot', err);
-    return false;
+    error('Failed to render catalog snapshot', err)
+    return false
   }
 
   // 增量校验（与渲染后并行）：水位线取样必须在发起任何查询之前
-  const verifyStartedAt = Date.now();
+  const verifyStartedAt = Date.now()
   try {
     const [filesRes, support, delta] = await Promise.all([
       fetchCatalogFiles(),
       fetchCatalogSupportData(),
       fetchCatalogBlockDelta(snapshot.entries, snapshot.watermark as string),
-    ]);
-    if (session !== scanSession) return true;
+    ])
+    if (session !== scanSession) return true
 
     if (support.degraded) {
-      scanPhaseLabel.value = t('main.snapshotRefsIncomplete');
-      return true;
+      scanPhaseLabel.value = t('main.snapshotRefsIncomplete')
+      return true
     }
 
     if (!filesRes.dirAvailable) {
-      assets.value = [];
-      selectedNames.value = new Set<string>();
-      refsPending.value = false;
-      refsFromSnapshot.value = false;
-      lastRefreshedAt.value = Date.now();
-      return true;
+      assets.value = []
+      selectedNames.value = new Set<string>()
+      refsPending.value = false
+      refsFromSnapshot.value = false
+      lastRefreshedAt.value = Date.now()
+      return true
     }
 
-    scanPhaseLabel.value = t('main.mergingDelta');
-    applyCatalogBlockDelta(snapshot.entries, delta);
+    scanPhaseLabel.value = t('main.mergingDelta')
+    applyCatalogBlockDelta(snapshot.entries, delta)
     const inventory = resolveCatalogInventoryFromSources(
       filesRes.files,
       Array.from(snapshot.entries.values()),
       support,
-    );
-    mergeAssetStatsInto(inventory, assets.value);
-    refsPending.value = false;
-    refsFromSnapshot.value = false;
-    applyInventory(inventory, options);
-    lastRefreshedAt.value = Date.now();
-    setCachedCatalogInventory(inventory);
+    )
+    mergeAssetStatsInto(inventory, assets.value)
+    refsPending.value = false
+    refsFromSnapshot.value = false
+    applyInventory(inventory, options)
+    lastRefreshedAt.value = Date.now()
+    setCachedCatalogInventory(inventory)
 
     // 校验通过后推进水位线并重写快照（后台执行，不阻塞交互）；
     // files 携带上一轮持久化的 size（overlay 保底），本次补全完成后再次重写
@@ -918,87 +1127,87 @@ async function runSnapshotIncrementalLoad(
       watermark: buildCatalogWatermark(verifyStartedAt),
       files: filesRes.files,
       entries: snapshot.entries,
-    };
-    persistCatalogSnapshot();
+    }
+    persistCatalogSnapshot()
 
-    runBackgroundStatFill(inventory.allAssets, session);
+    runBackgroundStatFill(inventory.allAssets, session)
   } catch (err) {
-    if (session !== scanSession) return true;
+    if (session !== scanSession) return true
     // 增量校验失败：保留快照渲染（引用可能过期），维持危险操作禁用
-    error('Incremental verification failed', err);
-    scanPhaseLabel.value = t('main.snapshotVerifyFailed');
-    return true;
+    error('Incremental verification failed', err)
+    scanPhaseLabel.value = t('main.snapshotVerifyFailed')
+    return true
   } finally {
     if (session === scanSession) {
-      stopScanTimer();
+      stopScanTimer()
     }
   }
-  return true;
+  return true
 }
 
 /** 全量两阶段扫描（无快照、强制刷新或快照渲染失败时） */
 async function runFullScan(session: number, options: { resort?: boolean }) {
-  const scanStartedAt = Date.now();
-  loading.value = true;
-  refsPending.value = false;
-  refsFromSnapshot.value = false;
-  startScanTimer();
+  const scanStartedAt = Date.now()
+  loading.value = true
+  refsPending.value = false
+  refsFromSnapshot.value = false
+  startScanTimer()
   try {
     // 阶段二数据先行启动（与阶段一真正并行）：内核 SQL 在目录枚举的同时即开始执行
-    let refsLabel = t('main.queryingRefs');
+    let refsLabel = t('main.queryingRefs')
     const refDataPromise = fetchCatalogReferenceData((phase) => {
-      refsLabel = phase.label;
-      if (session === scanSession && loading.value) scanPhaseLabel.value = phase.label;
+      refsLabel = phase.label
+      if (session === scanSession && loading.value) scanPhaseLabel.value = phase.label
     }).catch((err) => {
-      error('Failed to load asset references', err);
-      return null;
-    });
+      error('Failed to load asset references', err)
+      return null
+    })
 
     // 阶段一：文件清单（桌面端本地枚举为秒级；浏览器端走内核 readDir，受超时守卫保护）
-    scanPhaseLabel.value = t('main.readingFiles');
+    scanPhaseLabel.value = t('main.readingFiles')
     const filesRes = await fetchCatalogFiles((phase) => {
-      if (session === scanSession) scanPhaseLabel.value = phase.label;
-    });
-    if (session !== scanSession) return;
+      if (session === scanSession) scanPhaseLabel.value = phase.label
+    })
+    if (session !== scanSession) return
 
     if (!filesRes.dirAvailable) {
-      assets.value = [];
-      selectedNames.value = new Set<string>();
-      lastRefreshedAt.value = Date.now();
-      return;
+      assets.value = []
+      selectedNames.value = new Set<string>()
+      lastRefreshedAt.value = Date.now()
+      return
     }
 
     // 用户先看到文件列表，引用关系随后合并
-    refsPending.value = true;
-    applyInventory(resolveCatalogInventory(filesRes.files, emptyReferenceData()), options);
-    scanPhaseLabel.value = refsLabel;
-    loading.value = false;
+    refsPending.value = true
+    applyInventory(resolveCatalogInventory(filesRes.files, emptyReferenceData()), options)
+    scanPhaseLabel.value = refsLabel
+    loading.value = false
 
-    const refData = await refDataPromise;
-    if (session !== scanSession) return;
+    const refData = await refDataPromise
+    if (session !== scanSession) return
 
     if (!refData) {
       // 引用阶段失败：保留已渲染的文件列表并维持危险操作禁用；用户可点刷新整轮重试
-      scanPhaseLabel.value = t('main.refsQueryFailed');
-      return;
+      scanPhaseLabel.value = t('main.refsQueryFailed')
+      return
     }
 
     if (refData.degraded) {
       // 关键引用源（主 SQL / 属性视图 / 画布）部分失败：数据不完整，
       // 若照常放开清理按钮，被引用资源会被误判为孤儿而遭删除——必须保持禁用。
-      scanPhaseLabel.value = t('main.refsIncomplete');
-      return;
+      scanPhaseLabel.value = t('main.refsIncomplete')
+      return
     }
 
-    scanPhaseLabel.value = t('main.buildingRelations');
-    const inventory = resolveCatalogInventory(filesRes.files, refData);
+    scanPhaseLabel.value = t('main.buildingRelations')
+    const inventory = resolveCatalogInventory(filesRes.files, refData)
     // 保留首屏期间后台 stat 已补全的 size/updated
-    mergeAssetStatsInto(inventory, assets.value);
-    refsPending.value = false;
-    applyInventory(inventory, options);
+    mergeAssetStatsInto(inventory, assets.value)
+    refsPending.value = false
+    applyInventory(inventory, options)
     // 「上次刷新」记账完整载入（引用关系就绪）的时刻
-    lastRefreshedAt.value = Date.now();
-    setCachedCatalogInventory(inventory);
+    lastRefreshedAt.value = Date.now()
+    setCachedCatalogInventory(inventory)
 
     // 全量扫描成功后写快照：水位线取扫描起始时刻（早于任何查询，安全）；
     // size 用当前已知值覆盖（此刻大多为 0，后台补全完成后会再重写一次）
@@ -1006,61 +1215,61 @@ async function runFullScan(session: number, options: { resort?: boolean }) {
       watermark: buildCatalogWatermark(scanStartedAt),
       files: filesRes.files,
       entries: new Map(refData.entries.map((e) => [e.id, e])),
-    };
-    persistCatalogSnapshot();
+    }
+    persistCatalogSnapshot()
 
     // 后台并发补全 size/updated（分批触发列表刷新，不阻塞交互）
-    runBackgroundStatFill(inventory.allAssets, session);
+    runBackgroundStatFill(inventory.allAssets, session)
   } catch (err) {
-    if (session !== scanSession) return;
-    error('Failed to load assets', err);
-    scanError.value = err instanceof Error ? err.message : String(err);
-    scanPhaseLabel.value = t('main.scanFailedWith', { message: scanError.value });
-    refsPending.value = false;
+    if (session !== scanSession) return
+    error('Failed to load assets', err)
+    scanError.value = err instanceof Error ? err.message : String(err)
+    scanPhaseLabel.value = t('main.scanFailedWith', { message: scanError.value })
+    refsPending.value = false
   } finally {
     if (session === scanSession) {
-      loading.value = false;
-      stopScanTimer();
+      loading.value = false
+      stopScanTimer()
     }
   }
 }
 
 function applyInventory(inventory: CatalogInventory, options: { resort?: boolean } = {}) {
-  assets.value = inventory.allAssets;
+  assets.value = inventory.allAssets
   // 过滤掉已不存在的选中项
-  const existingNames = new Set(assets.value.map(a => a.name));
-  selectedNames.value = new Set([...selectedNames.value].filter(name => existingNames.has(name)));
+  const existingNames = new Set(assets.value.map((a) => a.name))
+  selectedNames.value = new Set([...selectedNames.value].filter((name) => existingNames.has(name)))
   // 默认不重排：删除、编辑、去重等写入后保持用户当前看到的卡片顺序，仅刷新按钮显式要求重排
   if (options.resort) {
-    resortNow();
+    resortNow()
   }
 }
 
 async function runBackgroundStatFill(list: AssetInfo[], session: number) {
-  statFillActive.value = true;
+  statFillActive.value = true
   try {
-    await runBackgroundStatFillInner(list, session);
+    await runBackgroundStatFillInner(list, session)
   } finally {
     if (session === scanSession) {
-      statFillActive.value = false;
-      statFillProgress.value = null;
-      triggerRef(assets);
+      statFillActive.value = false
+      statFillProgress.value = null
+      triggerRef(assets)
     }
   }
 }
 
 /** stat 侧缓存最小落盘间隔：补全中断时保住进度，又不让序列化本身成为卡顿源 */
-const STAT_CACHE_SAVE_INTERVAL_MS = 60_000;
-let lastStatCacheSaveAt = 0;
+const STAT_CACHE_SAVE_INTERVAL_MS = 60_000
+let lastStatCacheSaveAt = 0
 
 function maybeSaveStatCache(force = false) {
-  const now = Date.now();
-  if (!force && now - lastStatCacheSaveAt < STAT_CACHE_SAVE_INTERVAL_MS) return;
-  lastStatCacheSaveAt = now;
-  const snapshot = assets.value;
+  const now = Date.now()
+  if (!force && now - lastStatCacheSaveAt < STAT_CACHE_SAVE_INTERVAL_MS) return
+  lastStatCacheSaveAt = now
+  const snapshot = assets.value
   window.setTimeout(() => {
-    void saveCatalogStatCache(snapshot);
-  }, 0);
+    void saveCatalogStatCache(snapshot)
+  }, 0)
 }
 
 async function runBackgroundStatFillInner(list: AssetInfo[], session: number) {
@@ -1068,30 +1277,33 @@ async function runBackgroundStatFillInner(list: AssetInfo[], session: number) {
     onBatch: () => {
       // 元素属性已就地补全，用 triggerRef 分批触发重算（shallowRef 下无需复制数组）
       if (session === scanSession) {
-        triggerRef(assets);
+        triggerRef(assets)
       }
     },
     onProgress: (done, total) => {
-      if (session !== scanSession) return;
-      statFillProgress.value = { done, total };
-      maybeSaveStatCache();
+      if (session !== scanSession) return
+      statFillProgress.value = {
+        done,
+        total,
+      }
+      maybeSaveStatCache()
     },
-  });
+  })
   if (session === scanSession) {
-    triggerRef(assets);
+    triggerRef(assets)
     // 补全出的 size 持久化进快照，下次打开立即呈现接近真实的体积统计
-    persistCatalogSnapshot();
-    maybeSaveStatCache(true);
+    persistCatalogSnapshot()
+    maybeSaveStatCache(true)
   }
   if (result.skipped) {
     // 浏览器模式下内核 /assets/* 不支持 HEAD，size 保持未知；不视为错误
-    warnScanNote(t('main.headUnsupportedNote'));
+    warnScanNote(t('main.headUnsupportedNote'))
   }
 }
 
 function warnScanNote(message: string) {
-  scanError.value = null;
-  scanPhaseLabel.value = message;
+  scanError.value = null
+  scanPhaseLabel.value = message
 }
 
 /**
@@ -1100,45 +1312,45 @@ function warnScanNote(message: string) {
  */
 function applyTargetedAssetUpdate(detail: AssetTargetedUpdateDetail) {
   // 任何定向写入都意味着缓存库存已过期
-  invalidateCatalogCache();
+  invalidateCatalogCache()
   const result = applyTargetedAssetUpdateToList(assets.value, selectedNames.value, detail, {
     onInvalidateThumbnail: (name) => {
-      virtualListRef.value?.invalidateAssetThumbnail?.(name);
-      docListRef.value?.invalidateAssetThumbnail?.(name);
+      virtualListRef.value?.invalidateAssetThumbnail?.(name)
+      docListRef.value?.invalidateAssetThumbnail?.(name)
     },
-  });
-  assets.value = result.list;
-  selectedNames.value = result.selectedNames;
+  })
+  assets.value = result.list
+  selectedNames.value = result.selectedNames
 }
 
 const handleGlobalRefresh = (event?: Event) => {
-  const customEvt = event as CustomEvent<AssetTargetedUpdateDetail | undefined>;
-  const detail = customEvt?.detail;
+  const customEvt = event as CustomEvent<AssetTargetedUpdateDetail | undefined>
+  const detail = customEvt?.detail
   if (detail && detail.oldName && detail.newName) {
-    applyTargetedAssetUpdate(detail);
+    applyTargetedAssetUpdate(detail)
   } else {
-    loadData({ force: true });
+    loadData({ force: true })
   }
-};
+}
 
 onMounted(() => {
   // 初次加载确立排序基准，之后除非用户点刷新或改排序字段，卡片顺序不再变动
-  loadData({ resort: true });
-  window.addEventListener('assets-manager-refresh', handleGlobalRefresh);
-  window.addEventListener('keydown', handleKeyDown);
-});
+  loadData({ resort: true })
+  window.addEventListener('assets-manager-refresh', handleGlobalRefresh)
+  window.addEventListener('keydown', handleKeyDown)
+})
 
 const filteredAssets = computed(() => {
   return filterAssets(assets.value, {
     searchQuery: searchQuery.value,
     filterType: filterType.value,
     category: activeCategory.value,
-  });
-});
+  })
+})
 
 const sortedAssets = computed(() => {
-  return sortAssets(filteredAssets.value, sortField.value, sortOrder.value);
-});
+  return sortAssets(filteredAssets.value, sortField.value, sortOrder.value)
+})
 
 // 在文档归类视图下：上游先按分类与属性过滤，搜索与排序交由 groupAssetsByDocument 处理
 const categoryAndTypeFilteredAssets = computed(() => {
@@ -1146,8 +1358,8 @@ const categoryAndTypeFilteredAssets = computed(() => {
     searchQuery: '',
     filterType: filterType.value,
     category: activeCategory.value,
-  });
-});
+  })
+})
 
 const groupedDocAssets = computed(() => {
   const groups = groupAssetsByDocument(categoryAndTypeFilteredAssets.value, {
@@ -1156,9 +1368,9 @@ const groupedDocAssets = computed(() => {
     docSortOrder: docSortOrder.value,
     assetSortField: sortField.value,
     assetSortOrder: sortOrder.value,
-  });
-  return applyPinnedDocOrder(groups, pinnedDocOrder.value ?? undefined);
-});
+  })
+  return applyPinnedDocOrder(groups, pinnedDocOrder.value ?? undefined)
+})
 
 // 捕获当前文档顺序作为冻结基准。刻意不带分类与搜索过滤，保证任何筛选视图下拿到的都是
 // 同一份全库位次，避免「在筛选态刷新后再切回全部」时未冻结文档被挤到末尾。
@@ -1166,75 +1378,85 @@ function resortNow() {
   const fullGroups = groupAssetsByDocument(assets.value, {
     docSortField: docSortField.value,
     docSortOrder: docSortOrder.value,
-  });
-  pinnedDocOrder.value = fullGroups.filter((g) => !g.isUnreferenced).map((g) => g.id);
+  })
+  pinnedDocOrder.value = fullGroups.filter((g) => !g.isUnreferenced).map((g) => g.id)
 }
 
 // 显式切换排序依据时才重排
 watch([docSortField, docSortOrder], () => {
-  resortNow();
-});
+  resortNow()
+})
 
 // 首次进入文档归类视图时默认折叠全部文档；此后完全遵从用户操作，不再自动改写
 watch(
   [viewMode, groupedDocAssets],
   ([mode, groups]) => {
-    if (hasInitializedCollapse.value) return;
-    if (mode !== 'doc' || groups.length === 0) return;
-    hasInitializedCollapse.value = true;
-    collapsedDocIds.value = new Set(groups.map((g) => g.id));
+    if (hasInitializedCollapse.value) return
+    if (mode !== 'doc' || groups.length === 0) return
+    hasInitializedCollapse.value = true
+    collapsedDocIds.value = new Set(groups.map((g) => g.id))
   },
-  { immediate: true }
-);
+  { immediate: true },
+)
 
 // 是否已全部折叠由 collapsedDocIds 推导，避免视图切换后与列表实际状态不一致
 const isAllGroupsCollapsed = computed(
   () =>
     groupedDocAssets.value.length > 0
-    && groupedDocAssets.value.every((g) => collapsedDocIds.value.has(g.id))
-);
+    && groupedDocAssets.value.every((g) => collapsedDocIds.value.has(g.id)),
+)
 
 function toggleDocGroup(groupId: string) {
-  const next = new Set(collapsedDocIds.value);
+  const next = new Set(collapsedDocIds.value)
   if (next.has(groupId)) {
-    next.delete(groupId);
+    next.delete(groupId)
   } else {
-    next.add(groupId);
+    next.add(groupId)
   }
-  collapsedDocIds.value = next;
+  collapsedDocIds.value = next
 }
 
 function toggleAllDocGroups() {
   if (isAllGroupsCollapsed.value) {
-    collapsedDocIds.value = new Set();
+    collapsedDocIds.value = new Set()
   } else {
-    collapsedDocIds.value = new Set(groupedDocAssets.value.map((g) => g.id));
+    collapsedDocIds.value = new Set(groupedDocAssets.value.map((g) => g.id))
   }
 }
 
 // 刷新按钮是唯一会按最新数据重新排序的入口（显式刷新绕过缓存强制全量重扫）
 function handleRefreshClick() {
-  loadData({ resort: true, force: true });
+  loadData({
+    resort: true,
+    force: true,
+  })
 }
 
 const docModeStats = computed(() => {
-  const docCount = groupedDocAssets.value.filter((g) => !g.isUnreferenced).length;
-  const assetNames = new Set<string>();
+  const docCount = groupedDocAssets.value.filter((g) => !g.isUnreferenced).length
+  const assetNames = new Set<string>()
   for (const g of groupedDocAssets.value) {
     for (const a of g.assets) {
-      assetNames.add(a.name);
+      assetNames.add(a.name)
     }
   }
   return {
     docCount,
     assetCount: assetNames.size,
-  };
-});
+  }
+})
 
 /** 单文档跳转（画布判定 / 伪引用提示 / 失效预检 / openTab 契约统一在 doc-jump 内核） */
 async function handleOpenSingleDoc(rootId: string, firstBlockId?: string, sourceLabel?: string) {
   await openBlockRefInTab(
-    { id: firstBlockId || rootId, root_id: rootId, box: '', content: '', markdown: '', path: '' },
+    {
+      id: firstBlockId || rootId,
+      root_id: rootId,
+      box: '',
+      content: '',
+      markdown: '',
+      path: '',
+    },
     {
       notify: pushMsg,
       docOpenedText: t('main.docOpened'),
@@ -1247,25 +1469,25 @@ async function handleOpenSingleDoc(rootId: string, firstBlockId?: string, source
       missingSource: sourceLabel || rootId || t('main.untitled'),
       onOpenError: (e) => error('Failed to open document', e),
     },
-  );
+  )
 }
 
 function handleSortChange(field: AssetSortField) {
   if (sortField.value === field) {
-    sortOrder.value = sortOrder.value === 'asc' ? 'desc' : 'asc';
+    sortOrder.value = sortOrder.value === 'asc' ? 'desc' : 'asc'
   } else {
-    sortField.value = field;
-    sortOrder.value = 'desc';
+    sortField.value = field
+    sortOrder.value = 'desc'
   }
 }
 
 /** 引用分组的展示名（文档标题 / 数据库名 / 画布名，兜底 rootId） */
 function docGroupLabel(group: DocReferenceGroup): string {
-  return group.first.readablePath || group.first.hpath || group.rootId || t('main.untitled');
+  return group.first.readablePath || group.first.hpath || group.rootId || t('main.untitled')
 }
 
 function isCanvasGroup(group: DocReferenceGroup): boolean {
-  return isCanvasRef(group.first);
+  return isCanvasRef(group.first)
 }
 
 /** 引用菜单与单目标跳转共用的文案配置（画布成功文案带标题） */
@@ -1279,48 +1501,48 @@ function buildDocJumpOptions() {
     refBlockMissingText: (source: string) => t('main.refBlockMissing', { source }),
     openDocFailedText: t('main.openDocFailed'),
     onOpenError: (e: unknown) => error('Failed to open document', e),
-  };
+  }
 }
 
 async function handleOpenDocs(asset: AssetInfo, event?: MouseEvent) {
-  const groups = groupReferencesByDoc(asset.references);
+  const groups = groupReferencesByDoc(asset.references)
   if (groups.length === 0) {
-    pushMsg(t('main.notReferenced'));
-    return;
+    pushMsg(t('main.notReferenced'))
+    return
   }
 
   // 1. 若仅有 1 个引用目标，直接在后台打开
   if (groups.length === 1) {
-    const group = groups[0];
-    const labelTitle = docGroupLabel(group);
+    const group = groups[0]
+    const labelTitle = docGroupLabel(group)
     // 独立数据库伪引用：av-<avId> 不是真实块 id，永远打不开，直接告知来源
     if (isStandaloneDatabaseRef(group.first)) {
-      pushMsg(t('main.refVirtualSource', { source: labelTitle }));
-      return;
+      pushMsg(t('main.refVirtualSource', { source: labelTitle }))
+      return
     }
     if (isCanvasGroup(group)) {
       await openBlockRefInTab(group.first, {
         ...buildDocJumpOptions(),
         canvasTitle: group.first.readablePath || group.first.hpath || asset.name,
-      });
-      return;
+      })
+      return
     }
-    await handleOpenSingleDoc(group.rootId, group.first.id, labelTitle);
-    return;
+    await handleOpenSingleDoc(group.rootId, group.first.id, labelTitle)
+    return
   }
 
   // 2. 多个引用目标（多个画布，或画布 + 普通文档），弹出轻量选择菜单供用户点击指定目标。
   //    普通文档组先批量核查块存在性：失效引用在菜单中标注"已失效"，点击给出明确原因而非假成功。
-  const docGroups = groups.filter((g) => !isCanvasGroup(g) && !isStandaloneDatabaseRef(g.first));
+  const docGroups = groups.filter((g) => !isCanvasGroup(g) && !isStandaloneDatabaseRef(g.first))
   const existingIds = docGroups.length > 0
     ? await filterExistingBlockIds(docGroups.flatMap((g) => [g.first.id, g.rootId]))
-    : new Set<string>();
+    : new Set<string>()
 
-  const menu = new Menu('asset-references-picker');
+  const menu = new Menu('asset-references-picker')
   for (const group of groups) {
-    const labelTitle = docGroupLabel(group);
+    const labelTitle = docGroupLabel(group)
     if (isCanvasGroup(group)) {
-      const displayLabel = t('main.canvasLabel', { title: labelTitle });
+      const displayLabel = t('main.canvasLabel', { title: labelTitle })
       menu.addItem({
         icon: 'iconCanvas',
         label: displayLabel,
@@ -1328,15 +1550,15 @@ async function handleOpenDocs(asset: AssetInfo, event?: MouseEvent) {
           await openBlockRefInTab(group.first, {
             ...buildDocJumpOptions(),
             canvasTitle: labelTitle,
-          });
+          })
         },
-      });
-      continue;
+      })
+      continue
     }
 
     const isDead = isStandaloneDatabaseRef(group.first)
-      || (!existingIds.has(group.first.id) && !existingIds.has(group.rootId));
-    const displayLabel = t('main.docLabel', { title: labelTitle }) + (isDead ? t('main.refDeadSuffix') : '');
+      || (!existingIds.has(group.first.id) && !existingIds.has(group.rootId))
+    const displayLabel = t('main.docLabel', { title: labelTitle }) + (isDead ? t('main.refDeadSuffix') : '')
 
     menu.addItem({
       icon: 'iconFile',
@@ -1346,35 +1568,38 @@ async function handleOpenDocs(asset: AssetInfo, event?: MouseEvent) {
           ...buildDocJumpOptions(),
           validityIds: [group.first.id, group.rootId],
           missingSource: labelTitle,
-        });
+        })
       },
-    });
+    })
   }
 
   // 计算弹出位置（优先使用点击事件坐标，兜底屏幕居中）
-  let x = event?.clientX ?? window.innerWidth / 2;
-  let y = event?.clientY ?? window.innerHeight / 2;
-  menu.open({ x, y });
+  const x = event?.clientX ?? window.innerWidth / 2
+  const y = event?.clientY ?? window.innerHeight / 2
+  menu.open({
+    x,
+    y,
+  })
 }
 
 function handleEdit(asset: AssetInfo) {
-  if (refsPending.value) return;
+  if (refsPending.value) return
   if ((window as any)._siyuan_assets_manager_open_editor) {
     const targetBlockId = asset.reEditBlockId || (asset.references && asset.references.length > 0 ? asset.references[0].id : undefined);
-    (window as any)._siyuan_assets_manager_open_editor(asset.name, targetBlockId);
+    (window as any)._siyuan_assets_manager_open_editor(asset.name, targetBlockId)
   }
 }
 
 async function handleDelete(asset: AssetInfo) {
-  if (refsPending.value) return;
-  const confirmOptions = buildSingleDeleteConfirmMessage(asset);
-  const confirmDelete = await showConfirm(confirmOptions);
-  if (!confirmDelete) return;
+  if (refsPending.value) return
+  const confirmOptions = buildSingleDeleteConfirmMessage(asset)
+  const confirmDelete = await showConfirm(confirmOptions)
+  if (!confirmDelete) return
 
-  const result = await executeSingleAssetDeletion(asset);
+  const result = await executeSingleAssetDeletion(asset)
   if (result.success) {
-    assets.value = assets.value.filter((a) => a.name !== asset.name);
-    selectedNames.value.delete(asset.name);
+    assets.value = assets.value.filter((a) => a.name !== asset.name)
+    selectedNames.value.delete(asset.name)
   }
 }
 
@@ -1382,30 +1607,30 @@ async function handleDelete(asset: AssetInfo) {
  * 多选批量删除
  */
 async function handleBatchDelete() {
-  if (refsPending.value) return;
-  const summary = selectedSummary.value;
-  if (summary.totalCount === 0) return;
+  if (refsPending.value) return
+  const summary = selectedSummary.value
+  if (summary.totalCount === 0) return
 
-  const confirmOptions = buildBatchDeleteConfirmMessage(summary);
-  const confirmDelete = await showConfirm(confirmOptions);
-  if (!confirmDelete) return;
+  const confirmOptions = buildBatchDeleteConfirmMessage(summary)
+  const confirmDelete = await showConfirm(confirmOptions)
+  if (!confirmDelete) return
 
-  loading.value = true;
+  loading.value = true
   try {
-    const result = await executeBatchAssetsDeletion(summary);
+    const result = await executeBatchAssetsDeletion(summary)
     if (result.success) {
-      clearSelection();
-      await loadData({ force: true });
+      clearSelection()
+      await loadData({ force: true })
     }
   } finally {
-    loading.value = false;
+    loading.value = false
   }
 }
 
 function handleRename(asset: AssetInfo) {
-  if (refsPending.value) return;
+  if (refsPending.value) return
   if ((window as any)._siyuan_assets_manager_open_rename) {
-    (window as any)._siyuan_assets_manager_open_rename(asset);
+    (window as any)._siyuan_assets_manager_open_rename(asset)
   }
 }
 
@@ -1413,25 +1638,25 @@ function handleRename(asset: AssetInfo) {
  * 统一综合清理：整合孤儿资源文件与孤立原始底图的一键清理
  */
 async function handleUnifiedCleanup() {
-  if (refsPending.value) return;
-  const summary = calculateTotalCleanup(assets.value);
+  if (refsPending.value) return
+  const summary = calculateTotalCleanup(assets.value)
   if (summary.totalCount === 0) {
-    pushMsg(t('main.cleanNothingMsg'));
-    return;
+    pushMsg(t('main.cleanNothingMsg'))
+    return
   }
 
-  const confirmOptions = buildUnifiedCleanupConfirmMessage(summary);
-  const confirmCleanup = await showConfirm(confirmOptions);
-  if (!confirmCleanup) return;
+  const confirmOptions = buildUnifiedCleanupConfirmMessage(summary)
+  const confirmCleanup = await showConfirm(confirmOptions)
+  if (!confirmCleanup) return
 
-  loading.value = true;
+  loading.value = true
   try {
-    const result = await executeUnifiedCleanup(summary);
+    const result = await executeUnifiedCleanup(summary)
     if (result.success) {
-      await loadData({ force: true });
+      await loadData({ force: true })
     }
   } finally {
-    loading.value = false;
+    loading.value = false
   }
 }
 </script>

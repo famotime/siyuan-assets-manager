@@ -23,7 +23,7 @@ export function normalizeAssetScanLinkDest(dest: string): string {
   }
 
   // 排除外部协议 (http:, https:, data:, ftp:, etc.)
-  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(dest)) {
+  if (/^[a-z][a-z0-9+.-]*:/i.test(dest)) {
     return ''
   }
 
@@ -59,7 +59,7 @@ export function normalizeAssetScanLinkDest(dest: string): string {
 
   // 对齐 Go 的 path.Clean("/" + dest)，以 "/" 为虚拟根目录进行规范化
   const cleanSegments: string[] = []
-  const rawSegments = ('/' + dest).split('/')
+  const rawSegments = (`/${dest}`).split('/')
   for (const seg of rawSegments) {
     if (!seg || seg === '.') continue
     if (seg === '..') {
@@ -85,7 +85,7 @@ export function normalizeAssetScanLinkDest(dest: string): string {
  * 分离 PDF 标注引用的母体 PDF 地址与标注 ID，对齐思源官方 Go `util.SplitFileAnnotationRef`:
  * 保留母体资源地址的查询参数及片段，不改变已有引用的编码。
  */
-export function splitFileAnnotationRef(reference: string): { assetLink: string; annotationId: string } | null {
+export function splitFileAnnotationRef(reference: string): { assetLink: string, annotationId: string } | null {
   reference = (reference || '').trim()
   const pathEnd = reference.search(/[?#]/)
   const end = pathEnd < 0 ? reference.length : pathEnd
@@ -182,7 +182,7 @@ function cleanAndDecodeAssetName(rawPath: string): string[] {
   if (annotRef) {
     clean = annotRef.assetLink
   } else {
-    const pdfAnnotationMatch = clean.match(/^(.+?\.pdf)\/(\d{14}-[a-z0-9]{7}|[a-zA-Z0-9_-]+)(?:[?#].*)?$/i)
+    const pdfAnnotationMatch = clean.match(/^(.+?\.pdf)\/(\d{14}-[a-z0-9]{7}|[\w-]+)(?:[?#].*)?$/i)
     if (pdfAnnotationMatch) {
       clean = pdfAnnotationMatch[1]
     }
@@ -193,7 +193,7 @@ function cleanAndDecodeAssetName(rawPath: string): string[] {
   clean = clean.split('?')[0].split('#')[0]
 
   // 剥离开头的 assets/ 或 /data/assets/ 或相对前缀
-  clean = clean.replace(/^(?:(?:\.\.\/|\.\/|\/|%2e%2e\/|%2E%2E\/)+|(?:\/data\/))?assets\//i, '')
+  clean = clean.replace(/^(?:(?:\.\.\/|\.\/|\/|%2e%2e\/|%2E%2E\/)+|\/data\/)?assets\//i, '')
 
   // 剥离尾部标点（保留目录的尾斜杠）
   if (!isDirectory) {
@@ -218,7 +218,7 @@ function cleanAndDecodeAssetName(rawPath: string): string[] {
  * 外链 URL 中段出现的 `assets/...` 子串不是本地资源引用。
  */
 function isExternalLinkTarget(target: string): boolean {
-  return target.startsWith('//') || /^[a-zA-Z][a-zA-Z0-9+.\-]*:/.test(target)
+  return target.startsWith('//') || /^[a-z][a-z0-9+.\-]*:/i.test(target)
 }
 
 function extractMarkdownLinkAssets(markdown: string): string[] {

@@ -1,41 +1,47 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { IAssetReEditMetadata } from '../src/types/reedit'
 
-vi.mock('../src/api', () => {
-  const sql = vi.fn();
-  return {
-  deleteBlock: vi.fn(),
-  sql,
-  sqlGuarded: sql,
-  updateBlock: vi.fn(),
-  getBlockAttrs: vi.fn(),
-  setBlockAttrs: vi.fn(),
-  flushTransaction: vi.fn().mockResolvedValue({ code: 0 }),
-  getBlockKramdown: vi.fn(),
-  };
-})
-
+import type { BlockRef } from '../src/utils/siyuan-db'
+import {
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest'
 import {
   deleteBlock,
+  flushTransaction,
+  getBlockAttrs,
+  getBlockKramdown,
+  setBlockAttrs,
   sql,
   updateBlock,
-  getBlockAttrs,
-  setBlockAttrs,
-  flushTransaction,
-  getBlockKramdown,
 } from '../src/api'
 import {
-  removeAssetFromBlocks,
-  replaceAssetInBlocks,
-  queryCurrentAssetBlockReferences,
-  verifyAssetZeroReferences,
-  getImageBlockReEditData,
-  setImageBlockReEditData,
-  removeImageBlockReEditData,
-  queryAllReEditableBlocks,
   CUSTOM_ATTR_REEDIT,
+  getImageBlockReEditData,
+  queryAllReEditableBlocks,
+  queryCurrentAssetBlockReferences,
+  removeAssetFromBlocks,
+  removeImageBlockReEditData,
+  replaceAssetInBlocks,
+  setImageBlockReEditData,
+  verifyAssetZeroReferences,
 } from '../src/utils/siyuan-block'
-import type { BlockRef } from '../src/utils/siyuan-db'
-import type { IAssetReEditMetadata } from '../src/types/reedit'
+
+vi.mock('../src/api', () => {
+  const sql = vi.fn()
+  return {
+    deleteBlock: vi.fn(),
+    sql,
+    sqlGuarded: sql,
+    updateBlock: vi.fn(),
+    getBlockAttrs: vi.fn(),
+    setBlockAttrs: vi.fn(),
+    flushTransaction: vi.fn().mockResolvedValue({ code: 0 }),
+    getBlockKramdown: vi.fn(),
+  }
+})
 
 const sqlMock = vi.mocked(sql)
 const updateBlockMock = vi.mocked(updateBlock)
@@ -79,7 +85,10 @@ describe('siyuan block asset updates', () => {
 
   // RF-006：replace 侧 kramdown 实时兜底（此前仅 remove 侧有测试，replace 侧零覆盖）
   it('falls back to live kramdown on replace when SQLite markdown lacks the asset', async () => {
-    sqlMock.mockResolvedValue([{ markdown: '与资源无关的正文', ial: '' }])
+    sqlMock.mockResolvedValue([{
+      markdown: '与资源无关的正文',
+      ial: '',
+    }])
     getBlockKramdownMock.mockResolvedValue({ kramdown: '![img](assets/old.png)' } as any)
 
     await replaceAssetInBlocks([ref('block-1')], 'old.png', 'new.png')
@@ -89,7 +98,10 @@ describe('siyuan block asset updates', () => {
   })
 
   it('does not update the block when neither SQLite nor live kramdown contains the asset', async () => {
-    sqlMock.mockResolvedValue([{ markdown: '与资源无关的正文', ial: '' }])
+    sqlMock.mockResolvedValue([{
+      markdown: '与资源无关的正文',
+      ial: '',
+    }])
     getBlockKramdownMock.mockResolvedValue({ kramdown: '其他无关内容' } as any)
 
     await replaceAssetInBlocks([ref('block-1')], 'old.png', 'new.png')
@@ -99,7 +111,10 @@ describe('siyuan block asset updates', () => {
   })
 
   it('warns and continues without update when live kramdown fetch throws on replace', async () => {
-    sqlMock.mockResolvedValue([{ markdown: '与资源无关的正文', ial: '' }])
+    sqlMock.mockResolvedValue([{
+      markdown: '与资源无关的正文',
+      ial: '',
+    }])
     getBlockKramdownMock.mockRejectedValue(new Error('kramdown unavailable'))
 
     await expect(replaceAssetInBlocks([ref('block-1')], 'old.png', 'new.png')).resolves.toBeUndefined()
@@ -115,7 +130,10 @@ describe('siyuan block asset updates', () => {
         version: 1,
         originalStoragePath: 'storage/petal/siyuan-assets-manager/originals/old_orig.png',
         renderedAssetName: 'old.png',
-        canvasSize: { width: 800, height: 600 },
+        canvasSize: {
+          width: 800,
+          height: 600,
+        },
         compressed: false,
         vectorData: { objects: [] },
         updatedAt: 100,
@@ -146,7 +164,10 @@ describe('siyuan block asset updates', () => {
       version: 1,
       originalStoragePath: 'storage/petal/siyuan-assets-manager/originals/foo.png',
       renderedAssetName: 'new.png',
-      canvasSize: { width: 400, height: 300 },
+      canvasSize: {
+        width: 400,
+        height: 300,
+      },
       compressed: false,
       vectorData: { objects: [] },
       updatedAt: 200,
@@ -170,14 +191,20 @@ describe('siyuan block asset updates', () => {
         ial: '{: id="block-1" title-img="assets/old.png"}',
       },
     ])
-    getBlockAttrsMock.mockResolvedValue({ 'title-img': 'assets/old.png', 'custom-x': 'keep' })
+    getBlockAttrsMock.mockResolvedValue({
+      'title-img': 'assets/old.png',
+      'custom-x': 'keep',
+    })
     setBlockAttrsMock.mockResolvedValue({} as any)
 
     const markdownSnapshots: Record<string, string> = {}
     const attrSnapshots: Record<string, Record<string, string>> = {}
 
     await replaceAssetInBlocks([ref('block-1')], 'old.png', 'new.png', {
-      captureSnapshots: { markdown: markdownSnapshots, attrs: attrSnapshots },
+      captureSnapshots: {
+        markdown: markdownSnapshots,
+        attrs: attrSnapshots,
+      },
     })
 
     // 快照必须是替换前的原始值，供逆向回退精确还原
@@ -221,10 +248,13 @@ describe('siyuan block asset updates', () => {
 
   it('cleans asset references from block attributes (IAL) via setBlockAttrs', async () => {
     sqlMock.mockResolvedValue([
-      { markdown: '正文无引用', ial: '{: custom-data-assets="assets/old.png assets/keep.png" id="x"}' },
+      {
+        markdown: '正文无引用',
+        ial: '{: custom-data-assets="assets/old.png assets/keep.png" id="x"}',
+      },
     ])
     getBlockAttrsMock.mockResolvedValue({
-      id: 'x',
+      "id": 'x',
       'custom-data-assets': 'assets/old.png assets/keep.png',
     })
     setBlockAttrsMock.mockResolvedValue({} as any)
@@ -239,7 +269,10 @@ describe('siyuan block asset updates', () => {
 
   it('writes an empty attribute value (kernel deletes the attribute) when cleaning empties it', async () => {
     sqlMock.mockResolvedValue([
-      { markdown: '', ial: '{: custom-data-assets="assets/old.png"}' },
+      {
+        markdown: '',
+        ial: '{: custom-data-assets="assets/old.png"}',
+      },
     ])
     getBlockAttrsMock.mockResolvedValue({ 'custom-data-assets': 'assets/old.png' })
     setBlockAttrsMock.mockResolvedValue({} as any)
@@ -307,9 +340,18 @@ describe('siyuan block asset updates', () => {
       version: 1,
       originalStoragePath: 'storage/petal/siyuan-assets-manager/originals/123_foo.png',
       renderedAssetName: 'foo-edited.png',
-      canvasSize: { width: 800, height: 600 },
+      canvasSize: {
+        width: 800,
+        height: 600,
+      },
       compressed: false,
-      vectorData: { objects: [{ type: 'rect', left: 10, top: 10 }] },
+      vectorData: {
+        objects: [{
+          type: 'rect',
+          left: 10,
+          top: 10,
+        }],
+      },
       updatedAt: 1720000000000,
     }
 

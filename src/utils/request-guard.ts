@@ -1,4 +1,4 @@
-import { t } from '@/i18n';
+import { t } from '@/i18n'
 
 /**
  * 内核请求超时与重试守卫。
@@ -15,23 +15,27 @@ export class RequestTimeoutError extends Error {
     public readonly timeoutMs: number,
     public readonly attempt: number,
   ) {
-    super(t('guard.timeoutMessage', { label, attempt, timeoutMs }));
-    this.name = 'RequestTimeoutError';
+    super(t('guard.timeoutMessage', {
+      label,
+      attempt,
+      timeoutMs,
+    }))
+    this.name = 'RequestTimeoutError'
   }
 }
 
 export interface RequestGuardOptions {
   /** 请求标识，用于错误信息与日志定位 */
-  label: string;
+  label: string
   /** 单次尝试的超时毫秒数（应大于该请求在大工作空间上的合法耗时） */
-  timeoutMs: number;
+  timeoutMs: number
   /** 超时/失败后的重试次数，0 表示不重试 */
-  retries?: number;
+  retries?: number
   /** 两次尝试之间的退避毫秒数 */
-  retryDelayMs?: number;
+  retryDelayMs?: number
 }
 
-const DEFAULT_RETRY_DELAY_MS = 1000;
+const DEFAULT_RETRY_DELAY_MS = 1000
 
 /**
  * 为一次可能永久挂起的异步操作加超时与重试。
@@ -44,12 +48,12 @@ export async function withTimeoutRetry<T>(
   operation: (attempt: number) => Promise<T>,
   options: RequestGuardOptions,
 ): Promise<T> {
-  const retries = Math.max(0, options.retries ?? 0);
-  const retryDelayMs = options.retryDelayMs ?? DEFAULT_RETRY_DELAY_MS;
-  let lastError: unknown = null;
+  const retries = Math.max(0, options.retries ?? 0)
+  const retryDelayMs = options.retryDelayMs ?? DEFAULT_RETRY_DELAY_MS
+  let lastError: unknown = null
 
   for (let attempt = 1; attempt <= retries + 1; attempt++) {
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined
     try {
       const result = await Promise.race([
         operation(attempt),
@@ -57,18 +61,18 @@ export async function withTimeoutRetry<T>(
           timer = setTimeout(
             () => reject(new RequestTimeoutError(options.label, options.timeoutMs, attempt)),
             options.timeoutMs,
-          );
+          )
         }),
-      ]);
-      return result;
+      ])
+      return result
     } catch (err) {
-      lastError = err;
-      if (attempt > retries) break;
-      await new Promise((resolve) => setTimeout(resolve, retryDelayMs));
+      lastError = err
+      if (attempt > retries) break
+      await new Promise((resolve) => setTimeout(resolve, retryDelayMs))
     } finally {
-      if (timer !== undefined) clearTimeout(timer);
+      if (timer !== undefined) clearTimeout(timer)
     }
   }
 
-  throw lastError instanceof Error ? lastError : new Error(String(lastError));
+  throw lastError instanceof Error ? lastError : new Error(String(lastError))
 }

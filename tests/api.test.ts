@@ -1,4 +1,31 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { fetchSyncPost } from 'siyuan'
+
+import {
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest'
+import {
+  deleteBlock,
+  flushTransaction,
+  getBlockAttrs,
+  getBlockKramdown,
+  getChildBlocks,
+  HEAVY_SQL_GUARD,
+  insertBlock,
+  lsNotebooks,
+  pushMsg,
+  putFile,
+  READ_DIR_GUARD,
+  readDir,
+  readDirGuarded,
+  setBlockAttrs,
+  sql,
+  sqlGuarded,
+  updateBlock,
+} from '../src/api'
 
 // api.ts 直接依赖 siyuan 包的 fetchSyncPost；vitest 将 'siyuan' 别名到 tests/mocks/siyuan.ts
 // （静态壳，未提供 fetchSyncPost），此处用工厂 mock 注入可控实现，
@@ -7,37 +34,24 @@ vi.mock('siyuan', () => ({
   fetchSyncPost: vi.fn(),
 }))
 
-import { fetchSyncPost } from 'siyuan'
-import {
-  sql,
-  sqlGuarded,
-  readDir,
-  readDirGuarded,
-  putFile,
-  updateBlock,
-  deleteBlock,
-  insertBlock,
-  getChildBlocks,
-  getBlockAttrs,
-  setBlockAttrs,
-  getBlockKramdown,
-  flushTransaction,
-  pushMsg,
-  lsNotebooks,
-  HEAVY_SQL_GUARD,
-  READ_DIR_GUARD,
-} from '../src/api'
-
 const fetchSyncPostMock = vi.mocked(fetchSyncPost)
 
 /** 构造内核成功响应 */
 function kernelOk(data: any) {
-  return { code: 0, msg: '', data }
+  return {
+    code: 0,
+    msg: '',
+    data,
+  }
 }
 
 /** 构造内核错误响应（code !== 0） */
 function kernelErr(msg: string) {
-  return { code: -1, msg, data: undefined }
+  return {
+    code: -1,
+    msg,
+    data: undefined,
+  }
 }
 
 describe('siyuan kernel api facade (real implementation)', () => {
@@ -53,7 +67,11 @@ describe('siyuan kernel api facade (real implementation)', () => {
     })
 
     it('normalizes missing data to an empty object', async () => {
-      fetchSyncPostMock.mockResolvedValue({ code: 0, msg: '', data: undefined } as any)
+      fetchSyncPostMock.mockResolvedValue({
+        code: 0,
+        msg: '',
+        data: undefined,
+      } as any)
       await expect(flushTransaction()).resolves.toEqual({})
     })
 
@@ -82,8 +100,14 @@ describe('siyuan kernel api facade (real implementation)', () => {
       fetchSyncPostMock.mockResolvedValue(kernelOk([]) as any)
       await expect(getChildBlocks('block-1')).resolves.toEqual([])
 
-      fetchSyncPostMock.mockResolvedValue(kernelOk([{ id: 'child-1', type: 'p' }]) as any)
-      await expect(getChildBlocks('block-1')).resolves.toEqual([{ id: 'child-1', type: 'p' }])
+      fetchSyncPostMock.mockResolvedValue(kernelOk([{
+        id: 'child-1',
+        type: 'p',
+      }]) as any)
+      await expect(getChildBlocks('block-1')).resolves.toEqual([{
+        id: 'child-1',
+        type: 'p',
+      }])
     })
   })
 
@@ -131,9 +155,19 @@ describe('siyuan kernel api facade (real implementation)', () => {
     })
 
     it('wires readDirGuarded through the real request pipeline', async () => {
-      fetchSyncPostMock.mockResolvedValue(kernelOk([{ name: 'a.png', isDir: false, size: 1, updated: 2 }]) as any)
+      fetchSyncPostMock.mockResolvedValue(kernelOk([{
+        name: 'a.png',
+        isDir: false,
+        size: 1,
+        updated: 2,
+      }]) as any)
       await expect(readDirGuarded('/data/assets')).resolves.toEqual([
-        { name: 'a.png', isDir: false, size: 1, updated: 2 },
+        {
+          name: 'a.png',
+          isDir: false,
+          size: 1,
+          updated: 2,
+        },
       ])
       expect(fetchSyncPostMock).toHaveBeenCalledWith('/api/file/readDir', { path: '/data/assets' })
     })
@@ -187,7 +221,10 @@ describe('siyuan kernel api facade (real implementation)', () => {
       expect(fetchSyncPostMock).toHaveBeenLastCalledWith('/api/file/readDir', { path: '/data/assets' })
 
       await pushMsg('hello', 3000)
-      expect(fetchSyncPostMock).toHaveBeenLastCalledWith('/api/notification/pushMsg', { msg: 'hello', timeout: 3000 })
+      expect(fetchSyncPostMock).toHaveBeenLastCalledWith('/api/notification/pushMsg', {
+        msg: 'hello',
+        timeout: 3000,
+      })
 
       await lsNotebooks()
       expect(fetchSyncPostMock).toHaveBeenLastCalledWith('/api/notebook/lsNotebooks', {})

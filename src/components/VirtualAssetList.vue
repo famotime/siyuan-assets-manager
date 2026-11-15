@@ -7,41 +7,120 @@
           class="am-checkbox"
           :checked="isAllSelected"
           :indeterminate.prop="isSomeSelected"
-          @change="handleHeaderCheckboxChange"
           :title="t('list.selectAllTooltip')"
+          @change="handleHeaderCheckboxChange"
         />
       </div>
       <div class="col-preview"></div>
-      <div class="col-name sortable" :class="{ active: sortField === 'name' }" @click="handleSort('name')">
+      <div
+        class="col-name sortable"
+        :class="{ active: sortField === 'name' }"
+        @click="handleSort('name')"
+      >
         {{ t('list.colFileName') }}
-        <ArrowUp v-if="sortField === 'name' && sortOrder === 'asc'" :size="12" class="sort-icon" style="fill: none !important;" />
-        <ArrowDown v-else-if="sortField === 'name' && sortOrder === 'desc'" :size="12" class="sort-icon" style="fill: none !important;" />
+        <ArrowUp
+          v-if="sortField === 'name' && sortOrder === 'asc'"
+          :size="12"
+          class="sort-icon"
+          style="fill: none !important;"
+        />
+        <ArrowDown
+          v-else-if="sortField === 'name' && sortOrder === 'desc'"
+          :size="12"
+          class="sort-icon"
+          style="fill: none !important;"
+        />
       </div>
-      <div class="col-ext sortable" :class="{ active: sortField === 'ext' }" @click="handleSort('ext')">
+      <div
+        class="col-ext sortable"
+        :class="{ active: sortField === 'ext' }"
+        @click="handleSort('ext')"
+      >
         {{ t('list.colExt') }}
-        <ArrowUp v-if="sortField === 'ext' && sortOrder === 'asc'" :size="12" class="sort-icon" style="fill: none !important;" />
-        <ArrowDown v-else-if="sortField === 'ext' && sortOrder === 'desc'" :size="12" class="sort-icon" style="fill: none !important;" />
+        <ArrowUp
+          v-if="sortField === 'ext' && sortOrder === 'asc'"
+          :size="12"
+          class="sort-icon"
+          style="fill: none !important;"
+        />
+        <ArrowDown
+          v-else-if="sortField === 'ext' && sortOrder === 'desc'"
+          :size="12"
+          class="sort-icon"
+          style="fill: none !important;"
+        />
       </div>
-      <div class="col-size sortable" :class="{ active: sortField === 'size' }" @click="handleSort('size')">
+      <div
+        class="col-size sortable"
+        :class="{ active: sortField === 'size' }"
+        @click="handleSort('size')"
+      >
         {{ t('list.colSize') }}
-        <ArrowUp v-if="sortField === 'size' && sortOrder === 'asc'" :size="12" class="sort-icon" style="fill: none !important;" />
-        <ArrowDown v-else-if="sortField === 'size' && sortOrder === 'desc'" :size="12" class="sort-icon" style="fill: none !important;" />
+        <ArrowUp
+          v-if="sortField === 'size' && sortOrder === 'asc'"
+          :size="12"
+          class="sort-icon"
+          style="fill: none !important;"
+        />
+        <ArrowDown
+          v-else-if="sortField === 'size' && sortOrder === 'desc'"
+          :size="12"
+          class="sort-icon"
+          style="fill: none !important;"
+        />
       </div>
-      <div class="col-updated sortable" :class="{ active: sortField === 'updated' }" @click="handleSort('updated')">
+      <div
+        class="col-updated sortable"
+        :class="{ active: sortField === 'updated' }"
+        @click="handleSort('updated')"
+      >
         {{ t('list.colUpdated') }}
-        <ArrowUp v-if="sortField === 'updated' && sortOrder === 'asc'" :size="12" class="sort-icon" style="fill: none !important;" />
-        <ArrowDown v-else-if="sortField === 'updated' && sortOrder === 'desc'" :size="12" class="sort-icon" style="fill: none !important;" />
+        <ArrowUp
+          v-if="sortField === 'updated' && sortOrder === 'asc'"
+          :size="12"
+          class="sort-icon"
+          style="fill: none !important;"
+        />
+        <ArrowDown
+          v-else-if="sortField === 'updated' && sortOrder === 'desc'"
+          :size="12"
+          class="sort-icon"
+          style="fill: none !important;"
+        />
       </div>
-      <div class="col-refs sortable" :class="{ active: sortField === 'docCount' }" @click="handleSort('docCount')" :title="t('list.colDocCountTitle')">
+      <div
+        class="col-refs sortable"
+        :class="{ active: sortField === 'docCount' }"
+        :title="t('list.colDocCountTitle')"
+        @click="handleSort('docCount')"
+      >
         {{ t('list.colDocCount') }}
-        <ArrowUp v-if="sortField === 'docCount' && sortOrder === 'asc'" :size="12" class="sort-icon" style="fill: none !important;" />
-        <ArrowDown v-else-if="sortField === 'docCount' && sortOrder === 'desc'" :size="12" class="sort-icon" style="fill: none !important;" />
+        <ArrowUp
+          v-if="sortField === 'docCount' && sortOrder === 'asc'"
+          :size="12"
+          class="sort-icon"
+          style="fill: none !important;"
+        />
+        <ArrowDown
+          v-else-if="sortField === 'docCount' && sortOrder === 'desc'"
+          :size="12"
+          class="sort-icon"
+          style="fill: none !important;"
+        />
       </div>
-      <div class="col-actions">{{ t('list.colActions') }}</div>
+      <div class="col-actions">
+        {{ t('list.colActions') }}
+      </div>
     </div>
 
-    <div class="list-container" v-bind="containerProps">
-      <div v-bind="wrapperProps" class="list-inner">
+    <div
+      class="list-container"
+      v-bind="containerProps"
+    >
+      <div
+        v-bind="wrapperProps"
+        class="list-inner"
+      >
         <div
           v-for="item in list"
           :key="item.data.name"
@@ -49,7 +128,10 @@
           :class="{ 'is-selected': selectedNames.has(item.data.name) }"
           @click="handleRowClick($event, item.data, item.index)"
         >
-          <div class="col-checkbox" @click.stop>
+          <div
+            class="col-checkbox"
+            @click.stop
+          >
             <input
               type="checkbox"
               class="am-checkbox"
@@ -61,19 +143,40 @@
           <div
             class="asset-preview"
             :title="item.data.isMissing ? t('list.missingRefTitle', { count: item.data.references?.length || item.data.refCount || 0 }) : undefined"
-            @mouseenter="$emit('show-preview', { event: $event, asset: item.data, previewSrc: getThumbnailSrc(item.data) })"
+            @mouseenter="$emit('show-preview', {
+              event: $event,
+              asset: item.data,
+              previewSrc: getThumbnailSrc(item.data),
+            })"
             @mousemove="$emit('update-preview', { event: $event })"
             @mouseleave="$emit('hide-preview')"
           >
             <template v-if="item.data.isMissing">
-              <div class="file-icon file-icon--missing" :title="t('list.missingFileTitle')">
-                <ImageOff :size="16" style="color: var(--b3-theme-error); fill: none !important;" />
+              <div
+                class="file-icon file-icon--missing"
+                :title="t('list.missingFileTitle')"
+              >
+                <ImageOff
+                  :size="16"
+                  style="color: var(--b3-theme-error); fill: none !important;"
+                />
               </div>
-              <span class="preview-badge preview-badge--missing" :title="t('list.missingDiskTitle')">{{ t('list.lostBadge') }}</span>
+              <span
+                class="preview-badge preview-badge--missing"
+                :title="t('list.missingDiskTitle')"
+              >{{ t('list.lostBadge') }}</span>
             </template>
             <template v-else-if="isImage(item.data.name) || item.data.isOriginal">
-              <img v-if="getThumbnailSrc(item.data)" :src="getThumbnailSrc(item.data)" />
-              <div v-else class="preview-loading">...</div>
+              <img
+                v-if="getThumbnailSrc(item.data)"
+                :src="getThumbnailSrc(item.data)"
+              />
+              <div
+                v-else
+                class="preview-loading"
+              >
+                ...
+              </div>
               <span
                 v-if="item.data.isReEditable"
                 class="preview-badge preview-badge--reedit"
@@ -85,17 +188,29 @@
                 :title="t('list.originalBadgeTitle')"
               >{{ t('list.originalBadge') }}</span>
             </template>
-            <div v-else class="file-icon">{{ getAssetBadgeText(item.data.name) }}</div>
+            <div
+              v-else
+              class="file-icon"
+            >
+              {{ getAssetBadgeText(item.data.name) }}
+            </div>
           </div>
-          
+
           <div
             class="asset-name"
             :title="item.data.isMissing ? t('list.missingRefTitle', { count: item.data.references?.length || item.data.refCount || 0 }) : undefined"
-            @mouseenter="!item.data.isMissing && $emit('show-preview', { event: $event, asset: item.data, previewSrc: getThumbnailSrc(item.data) })"
+            @mouseenter="!item.data.isMissing && $emit('show-preview', {
+              event: $event,
+              asset: item.data,
+              previewSrc: getThumbnailSrc(item.data),
+            })"
             @mousemove="!item.data.isMissing && $emit('update-preview', { event: $event })"
             @mouseleave="!item.data.isMissing && $emit('hide-preview')"
           >
-            <span class="asset-title-text" :class="{ 'asset-title-text--missing': item.data.isMissing }">{{ splitFileName(item.data.name).name }}</span>
+            <span
+              class="asset-title-text"
+              :class="{ 'asset-title-text--missing': item.data.isMissing }"
+            >{{ splitFileName(item.data.name).name }}</span>
             <span
               v-if="item.data.isMissing"
               class="asset-badge-icon-wrapper"
@@ -149,7 +264,10 @@
             {{ splitFileName(item.data.name).ext }}
           </div>
 
-          <div class="col-size asset-size" :class="{ 'asset-size--missing': item.data.isMissing }">
+          <div
+            class="col-size asset-size"
+            :class="{ 'asset-size--missing': item.data.isMissing }"
+          >
             {{ item.data.isMissing ? t('list.missingSize') : formatSize(item.data.size) }}
           </div>
 
@@ -157,43 +275,66 @@
             {{ item.data.isMissing ? '-' : formatTime(item.data.updated) }}
           </div>
 
-          <div class="col-refs asset-refs" :title="refsPending ? t('list.refsPendingTitle') : undefined">
-            <span v-if="refsPending" class="refs-pending-cell">…</span>
-            <template v-else>{{ item.data.docCount }}</template>
+          <div
+            class="col-refs asset-refs"
+            :title="refsPending ? t('list.refsPendingTitle') : undefined"
+          >
+            <span
+              v-if="refsPending"
+              class="refs-pending-cell"
+            >…</span>
+            <template v-else>
+              {{ item.data.docCount }}
+            </template>
           </div>
 
-          <div class="col-actions asset-actions" @click.stop>
+          <div
+            class="col-actions asset-actions"
+            @click.stop
+          >
             <button
               v-if="!refsPending && item.data.docCount > 0"
               class="am-btn am-btn--icon b3-tooltips b3-tooltips__sw"
-              @click.stop="$emit('open-docs', item.data, $event)"
               :aria-label="t('list.openDocsAria')"
+              @click.stop="$emit('open-docs', item.data, $event)"
             >
-              <ExternalLink :size="15" style="fill: none !important;" />
+              <ExternalLink
+                :size="15"
+                style="fill: none !important;"
+              />
             </button>
             <button
               v-if="!refsPending && !item.data.isMissing && (isImage(item.data.name) || item.data.isOriginal) && !item.data.isCanvasAsset"
               class="am-btn am-btn--icon am-btn--icon-primary b3-tooltips b3-tooltips__sw"
-              @click.stop="$emit('edit', item.data)"
               :aria-label="t('list.editAria')"
+              @click.stop="$emit('edit', item.data)"
             >
-              <Pencil :size="15" style="fill: none !important;" />
+              <Pencil
+                :size="15"
+                style="fill: none !important;"
+              />
             </button>
             <button
               v-if="!refsPending && !item.data.isOriginal && !item.data.isMissing && !item.data.isCanvasAsset"
               class="am-btn am-btn--icon b3-tooltips b3-tooltips__sw"
-              @click.stop="$emit('rename', item.data)"
               :aria-label="t('list.renameAria')"
+              @click.stop="$emit('rename', item.data)"
             >
-              <TextCursorInput :size="15" style="fill: none !important;" />
+              <TextCursorInput
+                :size="15"
+                style="fill: none !important;"
+              />
             </button>
             <button
               v-if="!refsPending && (!item.data.isCanvasAsset || item.data.docCount === 0)"
               class="am-btn am-btn--icon am-btn--icon-danger b3-tooltips b3-tooltips__sw"
-              @click.stop="$emit('delete', item.data)"
               :aria-label="item.data.isMissing ? t('list.deleteMissingAria') : item.data.isOriginal ? t('list.deleteOriginalAria') : t('list.deleteAria')"
+              @click.stop="$emit('delete', item.data)"
             >
-              <Trash2 :size="15" style="fill: none !important;" />
+              <Trash2
+                :size="15"
+                style="fill: none !important;"
+              />
             </button>
           </div>
         </div>
@@ -204,105 +345,147 @@
 </template>
 
 <script setup lang="ts">
-import { useVirtualList } from '@vueuse/core';
-import { ExternalLink, Pencil, TextCursorInput, Trash2, Layers, Palette, ArrowUp, ArrowDown, ImageOff, AlertTriangle, Layout } from 'lucide-vue-next';
-import { ref, toRefs, computed, onUnmounted } from 'vue';
-import type { AssetInfo } from '../utils/siyuan-db';
-import { formatAssetSize, formatAssetTime, getAssetBadgeText, isImageAsset, splitFileName, type AssetSortField, type AssetSortOrder } from '../utils/asset-list';
-import { applyRowClickSelection, toggleAssetSelection } from '../utils/asset-selection';
-import { createThumbnailCache } from '../utils/asset-thumbnail';
-import { t } from '../i18n';
+import type {
+  AssetSortField,
+  AssetSortOrder,
+} from '../utils/asset-list'
+import type { AssetInfo } from '../utils/siyuan-db'
+import { useVirtualList } from '@vueuse/core'
+import {
+  AlertTriangle,
+  ArrowDown,
+  ArrowUp,
+  ExternalLink,
+  ImageOff,
+  Layers,
+  Layout,
+  Palette,
+  Pencil,
+  TextCursorInput,
+  Trash2,
+} from 'lucide-vue-next'
+import {
+  computed,
+  onUnmounted,
+  ref,
+  toRefs,
+} from 'vue'
+import { t } from '../i18n'
+import {
+
+
+  formatAssetSize,
+  formatAssetTime,
+  getAssetBadgeText,
+  isImageAsset,
+  splitFileName,
+} from '../utils/asset-list'
+import {
+  applyRowClickSelection,
+  toggleAssetSelection,
+} from '../utils/asset-selection'
+import { createThumbnailCache } from '../utils/asset-thumbnail'
 
 const props = defineProps<{
-  assets: AssetInfo[];
-  sortField: AssetSortField;
-  sortOrder: AssetSortOrder;
-  selectedNames: Set<string>;
+  assets: AssetInfo[]
+  sortField: AssetSortField
+  sortOrder: AssetSortOrder
+  selectedNames: Set<string>
   /** 文档引用关系仍在分析中：引用数显示待定，引用相关的行操作全部隐藏 */
-  refsPending?: boolean;
-}>();
-
-const { assets, selectedNames } = toRefs(props);
-
-const { list, containerProps, wrapperProps } = useVirtualList(assets, {
-  itemHeight: 61, // 60px height + 1px border
-});
+  refsPending?: boolean
+}>()
 
 const emit = defineEmits<{
-  (e: 'open-docs', asset: AssetInfo, event?: MouseEvent): void;
-  (e: 'edit', asset: AssetInfo): void;
-  (e: 'rename', asset: AssetInfo): void;
-  (e: 'delete', asset: AssetInfo): void;
-  (e: 'sort', field: AssetSortField): void;
-  (e: 'show-preview', payload: { event: MouseEvent, asset: AssetInfo, previewSrc?: string }): void;
-  (e: 'update-preview', payload: { event: MouseEvent }): void;
-  (e: 'hide-preview'): void;
-  (e: 'update:selectedNames', nextSelected: Set<string>): void;
-}>();
+  (e: 'open-docs', asset: AssetInfo, event?: MouseEvent): void
+  (e: 'edit', asset: AssetInfo): void
+  (e: 'rename', asset: AssetInfo): void
+  (e: 'delete', asset: AssetInfo): void
+  (e: 'sort', field: AssetSortField): void
+  (e: 'show-preview', payload: { event: MouseEvent, asset: AssetInfo, previewSrc?: string }): void
+  (e: 'update-preview', payload: { event: MouseEvent }): void
+  (e: 'hide-preview'): void
+  (e: 'update:selectedNames', nextSelected: Set<string>): void
+}>()
 
-const lastSelectedIndex = ref<number>(-1);
+const {
+  assets,
+  selectedNames,
+} = toRefs(props)
+
+const {
+  list,
+  containerProps,
+  wrapperProps,
+} = useVirtualList(assets, {
+  itemHeight: 61, // 60px height + 1px border
+})
+
+const lastSelectedIndex = ref<number>(-1)
 
 const isAllSelected = computed(() => {
-  if (assets.value.length === 0) return false;
-  return assets.value.every((asset) => selectedNames.value.has(asset.name));
-});
+  if (assets.value.length === 0) return false
+  return assets.value.every((asset) => selectedNames.value.has(asset.name))
+})
 
 const isSomeSelected = computed(() => {
-  if (isAllSelected.value) return false;
-  return assets.value.some((asset) => selectedNames.value.has(asset.name));
-});
+  if (isAllSelected.value) return false
+  return assets.value.some((asset) => selectedNames.value.has(asset.name))
+})
 
 function handleHeaderCheckboxChange(event: Event) {
-  const target = event.target as HTMLInputElement;
+  const target = event.target as HTMLInputElement
   if (target.checked) {
-    const nextSet = new Set(assets.value.map((a) => a.name));
-    emit('update:selectedNames', nextSet);
+    const nextSet = new Set(assets.value.map((a) => a.name))
+    emit('update:selectedNames', nextSet)
   } else {
-    emit('update:selectedNames', new Set<string>());
+    emit('update:selectedNames', new Set<string>())
   }
 }
 
 function handleRowClick(event: MouseEvent, asset: AssetInfo, index: number) {
-  const { selectedNames: nextSet, lastIndex: nextIndex } = applyRowClickSelection(
+  const {
+    selectedNames: nextSet,
+    lastIndex: nextIndex,
+  } = applyRowClickSelection(
     selectedNames.value,
     lastSelectedIndex.value,
     event,
     asset.name,
     assets.value,
     index,
-  );
-  lastSelectedIndex.value = nextIndex;
-  emit('update:selectedNames', nextSet);
+  )
+  lastSelectedIndex.value = nextIndex
+  emit('update:selectedNames', nextSet)
 }
 
 function handleRowCheckboxChange(event: Event, asset: AssetInfo, index: number) {
-  lastSelectedIndex.value = index;
-  emit('update:selectedNames', toggleAssetSelection(selectedNames.value, asset.name));
+  lastSelectedIndex.value = index
+  emit('update:selectedNames', toggleAssetSelection(selectedNames.value, asset.name))
 }
 
 function handleSort(field: AssetSortField) {
-  emit('sort', field);
+  emit('sort', field)
 }
 
-const formatSize = formatAssetSize;
-const formatTime = formatAssetTime;
-const isImage = isImageAsset;
+const formatSize = formatAssetSize
+const formatTime = formatAssetTime
+const isImage = isImageAsset
 
 // 原始底图/画布资产 ObjectURL 缓存，实现收敛于 asset-thumbnail.ts
-const thumbnailCache = createThumbnailCache();
-const getThumbnailSrc = thumbnailCache.getThumbnailSrc;
+const thumbnailCache = createThumbnailCache()
+const getThumbnailSrc = thumbnailCache.getThumbnailSrc
 
 function invalidateAssetThumbnail(assetName: string) {
-  thumbnailCache.invalidate(assetName);
+  thumbnailCache.invalidate(assetName)
 }
 
 defineExpose({
   invalidateAssetThumbnail,
-});
+})
 
 onUnmounted(() => {
-  thumbnailCache.dispose();
-});
+  thumbnailCache.dispose()
+})
 </script>
 
 <style scoped lang="scss">
@@ -343,7 +526,7 @@ onUnmounted(() => {
     font-size: 12px;
     opacity: 0.5;
   }
-  
+
   &.active .sort-icon {
     opacity: 1;
   }
@@ -369,7 +552,7 @@ onUnmounted(() => {
     position: relative;
     z-index: 5;
     background-color: var(--am-row-hover, color-mix(in srgb, var(--b3-theme-primary, #4285f4) 6%, var(--b3-theme-surface, #fff)));
-    
+
     .asset-title-text {
       color: var(--b3-theme-primary);
     }

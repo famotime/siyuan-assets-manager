@@ -1,8 +1,8 @@
 # 资源管家 UI/UX 设计规范 (Design System & Specification)
 
-> **版本**：v1.2.0  
-> **适用项目**：思源笔记资源管家插件 (`siyuan-assets-manager`)  
-> **定位**：插件全界面视觉规范、交互范式与设计系统单一事实来源 (Single Source of Truth)  
+> **版本**：v1.2.0
+> **适用项目**：思源笔记资源管家插件 (`siyuan-assets-manager`)
+> **定位**：插件全界面视觉规范、交互范式与设计系统单一事实来源 (Single Source of Truth)
 > **核心原则**：桌面生产力、高信噪比、思源宿主原生融合、亮暗双模完美自适应、拒绝平庸设计 (Anti-AI Slop)
 
 ---

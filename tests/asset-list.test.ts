@@ -1,4 +1,12 @@
-import { describe, expect, it } from 'vitest'
+import type {
+  AssetInfo,
+  BlockRef,
+} from '../src/utils/siyuan-db'
+import {
+  describe,
+  expect,
+  it,
+} from 'vitest'
 import {
   calculateBatchDeleteSummary,
   calculateCategoryStats,
@@ -15,7 +23,6 @@ import {
   sortAssets,
   splitFileName,
 } from '../src/utils/asset-list'
-import type { AssetInfo, BlockRef } from '../src/utils/siyuan-db'
 import { countReferencedDocs } from '../src/utils/siyuan-db'
 
 function blockRef(id: string, rootId: string): BlockRef {
@@ -37,14 +44,23 @@ function asset(
   docCount: number,
   isReEditable: boolean = false,
   isOriginal: boolean = false,
-  updated: number = 0
+  updated: number = 0,
 ): AssetInfo {
   return {
     name,
     size,
     updated,
     isDir: false,
-    references: docCount > 0 ? [{ id: 'blk1', root_id: 'doc1', box: 'box1', content: '', markdown: '', path: '' }] : [],
+    references: docCount > 0
+      ? [{
+          id: 'blk1',
+          root_id: 'doc1',
+          box: 'box1',
+          content: '',
+          markdown: '',
+          path: '',
+        }]
+      : [],
     refCount: docCount,
     docCount,
     isReEditable,
@@ -86,7 +102,7 @@ describe('asset list helpers', () => {
     const stats = calculateCategoryStats(allCategoryAssets)
     expect(stats.all.count).toBe(8)
     expect(stats.all.totalSize).toBe(
-      1024 * 1024 * 2 + 20 + 0 + 1024 * 500 + 1024 * 300 + 1024 * 100 + 1024 * 1024 * 10 + 1024 * 50
+      1024 * 1024 * 2 + 20 + 0 + 1024 * 500 + 1024 * 300 + 1024 * 100 + 1024 * 1024 * 10 + 1024 * 50,
     )
     expect(stats.image.count).toBe(3) // Beta.PNG, orig_123.png, orphan_orig.png
     expect(stats.document.count).toBe(1) // alpha.txt
@@ -97,28 +113,72 @@ describe('asset list helpers', () => {
 
   it('filters assets by category, search text, type, reeditable flag, and original flag', () => {
     // 按大类过滤
-    expect(filterAssets(allCategoryAssets, { searchQuery: '', category: 'image' })).toEqual([allCategoryAssets[0], allCategoryAssets[3], allCategoryAssets[4]])
-    expect(filterAssets(allCategoryAssets, { searchQuery: '', category: 'audio' })).toEqual([allCategoryAssets[5]])
-    expect(filterAssets(allCategoryAssets, { searchQuery: '', category: 'video' })).toEqual([allCategoryAssets[6]])
-    expect(filterAssets(allCategoryAssets, { searchQuery: '', category: 'archive' })).toEqual([allCategoryAssets[7]])
-    expect(filterAssets(allCategoryAssets, { searchQuery: '', category: 'document' })).toEqual([allCategoryAssets[1]])
+    expect(filterAssets(allCategoryAssets, {
+      searchQuery: '',
+      category: 'image',
+    })).toEqual([allCategoryAssets[0], allCategoryAssets[3], allCategoryAssets[4]])
+    expect(filterAssets(allCategoryAssets, {
+      searchQuery: '',
+      category: 'audio',
+    })).toEqual([allCategoryAssets[5]])
+    expect(filterAssets(allCategoryAssets, {
+      searchQuery: '',
+      category: 'video',
+    })).toEqual([allCategoryAssets[6]])
+    expect(filterAssets(allCategoryAssets, {
+      searchQuery: '',
+      category: 'archive',
+    })).toEqual([allCategoryAssets[7]])
+    expect(filterAssets(allCategoryAssets, {
+      searchQuery: '',
+      category: 'document',
+    })).toEqual([allCategoryAssets[1]])
 
     // 正交组合：图片类别 + 未引用
-    expect(filterAssets(allCategoryAssets, { searchQuery: '', category: 'image', filterType: 'unreferenced' })).toEqual([allCategoryAssets[4]])
+    expect(filterAssets(allCategoryAssets, {
+      searchQuery: '',
+      category: 'image',
+      filterType: 'unreferenced',
+    })).toEqual([allCategoryAssets[4]])
 
     // 正交组合：全部类别 + 大文件
-    expect(filterAssets(allCategoryAssets, { searchQuery: '', category: 'all', filterType: 'large' })).toEqual([allCategoryAssets[0], allCategoryAssets[6]])
+    expect(filterAssets(allCategoryAssets, {
+      searchQuery: '',
+      category: 'all',
+      filterType: 'large',
+    })).toEqual([allCategoryAssets[0], allCategoryAssets[6]])
 
     // 正交组合：搜索 + 类别
-    expect(filterAssets(allCategoryAssets, { searchQuery: 'beta', category: 'image' })).toEqual([allCategoryAssets[0]])
-    expect(filterAssets(allCategoryAssets, { searchQuery: 'beta', category: 'video' })).toEqual([])
+    expect(filterAssets(allCategoryAssets, {
+      searchQuery: 'beta',
+      category: 'image',
+    })).toEqual([allCategoryAssets[0]])
+    expect(filterAssets(allCategoryAssets, {
+      searchQuery: 'beta',
+      category: 'video',
+    })).toEqual([])
 
     // 兼容原有 filterType 测试 (基于 base assets)
-    expect(filterAssets(assets, { searchQuery: 'beta', filterType: 'image' })).toEqual([assets[0]])
-    expect(filterAssets(assets, { searchQuery: '', filterType: 'image' })).toEqual([assets[0]])
-    expect(filterAssets(assets, { searchQuery: '', filterType: 'original' })).toEqual([assets[3], assets[4]])
-    expect(filterAssets(assets, { searchQuery: '', filterType: 'unreferenced' })).toEqual([assets[1], assets[4]])
-    expect(filterAssets(assets, { searchQuery: '', filterType: 'reeditable' })).toEqual([assets[0]])
+    expect(filterAssets(assets, {
+      searchQuery: 'beta',
+      filterType: 'image',
+    })).toEqual([assets[0]])
+    expect(filterAssets(assets, {
+      searchQuery: '',
+      filterType: 'image',
+    })).toEqual([assets[0]])
+    expect(filterAssets(assets, {
+      searchQuery: '',
+      filterType: 'original',
+    })).toEqual([assets[3], assets[4]])
+    expect(filterAssets(assets, {
+      searchQuery: '',
+      filterType: 'unreferenced',
+    })).toEqual([assets[1], assets[4]])
+    expect(filterAssets(assets, {
+      searchQuery: '',
+      filterType: 'reeditable',
+    })).toEqual([assets[0]])
   })
 
   it('sorts assets by extension, size, document count, and updated time', () => {
@@ -160,8 +220,14 @@ describe('asset list helpers', () => {
   })
 
   it('formats file names, sizes, and update times consistently', () => {
-    expect(splitFileName('archive.tar.gz')).toEqual({ name: 'archive.tar', ext: 'gz' })
-    expect(splitFileName('.gitignore')).toEqual({ name: '.gitignore', ext: '' })
+    expect(splitFileName('archive.tar.gz')).toEqual({
+      name: 'archive.tar',
+      ext: 'gz',
+    })
+    expect(splitFileName('.gitignore')).toEqual({
+      name: '.gitignore',
+      ext: '',
+    })
     expect(getAssetExtension('Beta.PNG')).toBe('png')
     expect(formatAssetSize(0)).toBe('0 B')
     expect(formatAssetSize(1536)).toBe('1.5 KB')
@@ -169,7 +235,7 @@ describe('asset list helpers', () => {
     // formatAssetTime 测试
     expect(formatAssetTime(0)).toBe('-')
     expect(formatAssetTime(-1)).toBe('-')
-    expect(formatAssetTime(NaN)).toBe('-')
+    expect(formatAssetTime(Number.NaN)).toBe('-')
     // 毫秒时间戳测试
     const timeFormatted = formatAssetTime(1700000000000)
     expect(timeFormatted).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
@@ -230,8 +296,8 @@ describe('asset list helpers', () => {
   })
 
   it('ensures asset preview element in VirtualAssetList has hover preview event handlers', async () => {
-    const fs = await import('fs')
-    const path = await import('path')
+    const fs = await import('node:fs')
+    const path = await import('node:path')
     const vueContent = fs.readFileSync(path.resolve(__dirname, '../src/components/VirtualAssetList.vue'), 'utf-8')
     expect(vueContent).toContain('class="asset-preview"')
     expect(vueContent).toMatch(/class="asset-preview"[\s\S]*?@mouseenter="\$emit\('show-preview'/)
@@ -273,8 +339,8 @@ describe('groupReferencesByDoc', () => {
   })
 
   it('does not count reference blocks as documents in the dedup dialog', async () => {
-    const fs = await import('fs')
-    const path = await import('path')
+    const fs = await import('node:fs')
+    const path = await import('node:path')
     const vueContent = fs.readFileSync(
       path.resolve(__dirname, '../src/components/DeduplicateDialog.vue'),
       'utf-8',
@@ -287,13 +353,32 @@ describe('groupReferencesByDoc', () => {
 
   it('excludes system protected assets from unreferenced filter and cleanup calculation', () => {
     const mixedAssets: any[] = [
-      { name: 'normal_orphan.png', size: 1000, docCount: 0, isOriginal: false },
-      { name: 'ocr-texts.json', size: 8000, docCount: 0, isOriginal: false, isSystemProtected: true },
-      { name: 'referenced.png', size: 2000, docCount: 1, isOriginal: false },
+      {
+        name: 'normal_orphan.png',
+        size: 1000,
+        docCount: 0,
+        isOriginal: false,
+      },
+      {
+        name: 'ocr-texts.json',
+        size: 8000,
+        docCount: 0,
+        isOriginal: false,
+        isSystemProtected: true,
+      },
+      {
+        name: 'referenced.png',
+        size: 2000,
+        docCount: 1,
+        isOriginal: false,
+      },
     ]
 
     // 1. 过滤 unreferenced 时，受保护文件不出现
-    const filtered = filterAssets(mixedAssets, { searchQuery: '', filterType: 'unreferenced' })
+    const filtered = filterAssets(mixedAssets, {
+      searchQuery: '',
+      filterType: 'unreferenced',
+    })
     expect(filtered).toHaveLength(1)
     expect(filtered[0].name).toBe('normal_orphan.png')
 

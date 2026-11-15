@@ -1,25 +1,36 @@
-import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest';
-import { createApp, type App } from 'vue';
-import AssetMediaPreview from '../src/components/AssetMediaPreview.vue';
+import type { App } from 'vue'
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest'
+import {
 
-describe('AssetMediaPreview component', () => {
-  let app: App | null = null;
-  let mountContainer: HTMLDivElement;
+  createApp,
+} from 'vue'
+import AssetMediaPreview from '../src/components/AssetMediaPreview.vue'
+
+describe('assetMediaPreview component', () => {
+  let app: App | null = null
+  let mountContainer: HTMLDivElement
 
   beforeEach(() => {
-    mountContainer = document.createElement('div');
-    document.body.appendChild(mountContainer);
+    mountContainer = document.createElement('div')
+    document.body.appendChild(mountContainer)
 
-    window.HTMLMediaElement.prototype.play = vi.fn().mockResolvedValue(undefined);
-    window.HTMLMediaElement.prototype.pause = vi.fn();
-    window.HTMLMediaElement.prototype.load = vi.fn();
-  });
+    window.HTMLMediaElement.prototype.play = vi.fn().mockResolvedValue(undefined)
+    window.HTMLMediaElement.prototype.pause = vi.fn()
+    window.HTMLMediaElement.prototype.load = vi.fn()
+  })
 
   afterEach(() => {
-    app?.unmount();
-    mountContainer.remove();
-    vi.restoreAllMocks();
-  });
+    app?.unmount()
+    mountContainer.remove()
+    vi.restoreAllMocks()
+  })
 
   it('renders image preview correctly', () => {
     const Wrapper = {
@@ -31,15 +42,15 @@ describe('AssetMediaPreview component', () => {
           :previewStyle="{ top: '10px', left: '10px' }"
         />
       `,
-    };
+    }
 
-    app = createApp(Wrapper);
-    app.mount(mountContainer);
+    app = createApp(Wrapper)
+    app.mount(mountContainer)
 
-    const img = mountContainer.querySelector<HTMLImageElement>('img');
-    expect(img).not.toBeNull();
-    expect(img!.src).toContain('/assets/test.png');
-  });
+    const img = mountContainer.querySelector<HTMLImageElement>('img')
+    expect(img).not.toBeNull()
+    expect(img!.src).toContain('/assets/test.png')
+  })
 
   it('renders video preview with default muted and interactive controls', async () => {
     const Wrapper = {
@@ -51,28 +62,28 @@ describe('AssetMediaPreview component', () => {
           :previewStyle="{ top: '20px', left: '20px' }"
         />
       `,
-    };
+    }
 
-    app = createApp(Wrapper);
-    app.mount(mountContainer);
+    app = createApp(Wrapper)
+    app.mount(mountContainer)
 
-    const video = mountContainer.querySelector<HTMLVideoElement>('video');
-    expect(video).not.toBeNull();
-    expect(video!.muted).toBe(true);
+    const video = mountContainer.querySelector<HTMLVideoElement>('video')
+    expect(video).not.toBeNull()
+    expect(video!.muted).toBe(true)
 
-    const controls = mountContainer.querySelector('.video-controls-overlay');
-    expect(controls).not.toBeNull();
+    const controls = mountContainer.querySelector('.video-controls-overlay')
+    expect(controls).not.toBeNull()
 
-    const playBtn = mountContainer.querySelector<HTMLButtonElement>('.play-pause-btn');
-    expect(playBtn).not.toBeNull();
+    const playBtn = mountContainer.querySelector<HTMLButtonElement>('.play-pause-btn')
+    expect(playBtn).not.toBeNull()
 
-    const muteBtn = mountContainer.querySelector<HTMLButtonElement>('.mute-btn');
-    expect(muteBtn).not.toBeNull();
+    const muteBtn = mountContainer.querySelector<HTMLButtonElement>('.mute-btn')
+    expect(muteBtn).not.toBeNull()
 
     // 触发点击静音按钮切换
-    muteBtn!.click();
-    expect(video!.muted).toBe(false);
-  });
+    muteBtn!.click()
+    expect(video!.muted).toBe(false)
+  })
 
   it('renders audio preview and controls correctly', () => {
     const Wrapper = {
@@ -85,18 +96,18 @@ describe('AssetMediaPreview component', () => {
           :previewStyle="{ top: '30px', left: '30px' }"
         />
       `,
-    };
+    }
 
-    app = createApp(Wrapper);
-    app.mount(mountContainer);
+    app = createApp(Wrapper)
+    app.mount(mountContainer)
 
-    const audio = mountContainer.querySelector<HTMLAudioElement>('audio');
-    expect(audio).not.toBeNull();
+    const audio = mountContainer.querySelector<HTMLAudioElement>('audio')
+    expect(audio).not.toBeNull()
 
-    const audioTitle = mountContainer.querySelector('.audio-title');
-    expect(audioTitle?.textContent).toContain('audio');
+    const audioTitle = mountContainer.querySelector('.audio-title')
+    expect(audioTitle?.textContent).toContain('audio')
 
-    const waveform = mountContainer.querySelector('.audio-waveform-bars');
-    expect(waveform).not.toBeNull();
-  });
-});
+    const waveform = mountContainer.querySelector('.audio-waveform-bars')
+    expect(waveform).not.toBeNull()
+  })
+})

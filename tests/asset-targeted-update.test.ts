@@ -1,9 +1,18 @@
-import { describe, expect, it, vi } from 'vitest';
-import type { AssetInfo, BlockRef } from '../src/utils/asset-model';
+import type {
+  AssetInfo,
+  BlockRef,
+} from '../src/utils/asset-model'
+import type { AssetTargetedUpdateDetail } from '../src/utils/asset-targeted-update'
+import {
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest'
 import {
   applyTargetedAssetUpdate,
-  type AssetTargetedUpdateDetail,
-} from '../src/utils/asset-targeted-update';
+
+} from '../src/utils/asset-targeted-update'
 
 const ORIGINAL_PATH = '/data/storage/petal/siyuan-assets-manager/originals/orig.png'
 
@@ -154,7 +163,11 @@ describe('applyTargetedAssetUpdate · rename', () => {
 /** 场景 2：edit 更新与 deletedOld 双态 */
 describe('applyTargetedAssetUpdate · edit', () => {
   it('deletedOld（默认）时原位替换：size 与 originalStoragePath 缺省回退旧值，isReEditable 默认 true', () => {
-    const oldItem = makeAsset({ name: 'old.png', size: 77, originalStoragePath: ORIGINAL_PATH })
+    const oldItem = makeAsset({
+      name: 'old.png',
+      size: 77,
+      originalStoragePath: ORIGINAL_PATH,
+    })
     const refs = [makeBlockRef('b1', 'root1')]
 
     const { list } = applyTargetedAssetUpdate([oldItem], new Set(), {
@@ -218,11 +231,20 @@ describe('applyTargetedAssetUpdate · edit', () => {
     })
 
     expect(list).toHaveLength(1)
-    expect(list[0]).toMatchObject({ name: 'new.png', size: 10, refCount: 1, docCount: 1 })
+    expect(list[0]).toMatchObject({
+      name: 'new.png',
+      size: 10,
+      refCount: 1,
+      docCount: 1,
+    })
   })
 
   it('持有 originalStoragePath 时同步关联原始底图的引用数据', () => {
-    const original = makeAsset({ name: 'orig.png', isOriginal: true, originalStoragePath: ORIGINAL_PATH })
+    const original = makeAsset({
+      name: 'orig.png',
+      isOriginal: true,
+      originalStoragePath: ORIGINAL_PATH,
+    })
     const refs = [makeBlockRef('b1', 'root1')]
 
     const { list } = applyTargetedAssetUpdate([original], new Set(), {
@@ -244,11 +266,36 @@ describe('applyTargetedAssetUpdate · edit', () => {
 /** 场景 3：selectedNames 迁移矩阵（表驱动） */
 describe('applyTargetedAssetUpdate · selectedNames 迁移', () => {
   const matrix = [
-    { action: 'rename', deletedOld: undefined, wasSelected: true, shouldMigrate: true },
-    { action: 'rename', deletedOld: undefined, wasSelected: false, shouldMigrate: false },
-    { action: 'edit', deletedOld: true, wasSelected: true, shouldMigrate: true },
-    { action: 'edit', deletedOld: false, wasSelected: true, shouldMigrate: false },
-    { action: 'edit', deletedOld: true, wasSelected: false, shouldMigrate: false },
+    {
+      action: 'rename',
+      deletedOld: undefined,
+      wasSelected: true,
+      shouldMigrate: true,
+    },
+    {
+      action: 'rename',
+      deletedOld: undefined,
+      wasSelected: false,
+      shouldMigrate: false,
+    },
+    {
+      action: 'edit',
+      deletedOld: true,
+      wasSelected: true,
+      shouldMigrate: true,
+    },
+    {
+      action: 'edit',
+      deletedOld: false,
+      wasSelected: true,
+      shouldMigrate: false,
+    },
+    {
+      action: 'edit',
+      deletedOld: true,
+      wasSelected: false,
+      shouldMigrate: false,
+    },
   ] as const
 
   for (const row of matrix) {
@@ -264,7 +311,10 @@ describe('applyTargetedAssetUpdate · selectedNames 迁移', () => {
         detail.deletedOld = row.deletedOld
       }
 
-      const { list, selectedNames } = applyTargetedAssetUpdate([oldItem], selected, detail)
+      const {
+        list,
+        selectedNames,
+      } = applyTargetedAssetUpdate([oldItem], selected, detail)
 
       if (row.shouldMigrate) {
         expect(selectedNames.has('new.png')).toBe(true)

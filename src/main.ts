@@ -1,10 +1,10 @@
 import {
   Plugin,
-} from "siyuan";
+} from "siyuan"
 import { createApp } from 'vue'
 import App from './App.vue'
-import { getPluginAppElementId } from './utils/plugin-entry'
 import { usePlugin } from './utils/plugin-context'
+import { getPluginAppElementId } from './utils/plugin-entry'
 
 // 重新导出以保持既有 `@/main` 引用可用；工具模块请直接从 plugin-context 导入
 export { usePlugin }
@@ -13,7 +13,7 @@ export { usePlugin }
 let app = null
 export function init(plugin: Plugin) {
   // bind plugin hook
-  usePlugin(plugin);
+  usePlugin(plugin)
 
   const div = document.createElement('div')
   div.classList.add('siyuan-assets-manager-app')

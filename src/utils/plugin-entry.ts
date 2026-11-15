@@ -7,36 +7,36 @@ export function getAssetNameFromElement(element: HTMLElement | null): string | n
 
   // 1. 直接读取属性
   let src =
-    element.getAttribute('data-src') ||
-    element.getAttribute('src') ||
-    (element as any).dataset?.src
+    element.getAttribute('data-src')
+    || element.getAttribute('src')
+    || (element as any).dataset?.src
 
   // 2. 子元素 img 读取
   if (!src) {
     const img = element.querySelector('img')
     if (img) {
       src =
-        img.getAttribute('data-src') ||
-        img.getAttribute('src') ||
-        (img as any).dataset?.src
+        img.getAttribute('data-src')
+        || img.getAttribute('src')
+        || (img as any).dataset?.src
     }
   }
 
   // 3. 父级或最近包裹元素读取
   if (!src) {
     const parentWithSrc =
-      element.closest('[data-src]') ||
-      element.closest('[src]') ||
-      element.closest('.img') ||
-      element.closest('[data-type="img"]')
+      element.closest('[data-src]')
+      || element.closest('[src]')
+      || element.closest('.img')
+      || element.closest('[data-type="img"]')
 
     if (parentWithSrc) {
       src =
-        parentWithSrc.getAttribute('data-src') ||
-        parentWithSrc.getAttribute('src') ||
-        parentWithSrc.querySelector('img')?.getAttribute('data-src') ||
-        parentWithSrc.querySelector('img')?.getAttribute('src') ||
-        null
+        parentWithSrc.getAttribute('data-src')
+        || parentWithSrc.getAttribute('src')
+        || parentWithSrc.querySelector('img')?.getAttribute('data-src')
+        || parentWithSrc.querySelector('img')?.getAttribute('src')
+        || null
     }
   }
 
@@ -63,10 +63,10 @@ export function getBlockIdFromElement(element: HTMLElement | null): string | nul
 
   // 1. 尝试直接从自身或最近的包含 data-node-id 的节点获取
   const blockEl =
-    element.closest('[data-node-id]') ||
-    element.closest('div[data-type="NodeParagraph"]') ||
-    element.closest('.p') ||
-    element.closest('.li')
+    element.closest('[data-node-id]')
+    || element.closest('div[data-type="NodeParagraph"]')
+    || element.closest('.p')
+    || element.closest('.li')
 
   if (blockEl) {
     const id = blockEl.getAttribute('data-node-id')

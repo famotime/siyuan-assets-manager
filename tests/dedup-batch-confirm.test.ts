@@ -1,6 +1,11 @@
-import { describe, expect, it } from 'vitest';
-import type { AssetInfo } from '../src/utils/asset-model';
-import { buildBatchMergeConfirmMessage, type IDuplicateGroup } from '../src/utils/deduplicate';
+import type { AssetInfo } from '../src/utils/asset-model'
+import type { IDuplicateGroup } from '../src/utils/deduplicate'
+import {
+  describe,
+  expect,
+  it,
+} from 'vitest'
+import { buildBatchMergeConfirmMessage } from '../src/utils/deduplicate'
 
 function makeAsset(name: string, refs: Array<{ root_id: string }>): AssetInfo {
   return {

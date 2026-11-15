@@ -1,28 +1,36 @@
-import { describe, expect, it, vi, beforeEach } from 'vitest';
+import type { CatalogSupportData } from '../src/utils/asset-catalog'
+
+import type { PreExtractedBlockEntry } from '../src/utils/siyuan-db'
+import {
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest'
+import { sqlGuarded } from '../src/api'
+import {
+  applyCatalogBlockDelta,
+
+  fetchCatalogBlockDelta,
+  resolveCatalogInventoryFromSources,
+  resolveCatalogPipeline,
+  resolveCatalogPipelineFromEntries,
+} from '../src/utils/asset-catalog'
+import { extractBlockEntryNames } from '../src/utils/siyuan-db'
 
 vi.mock('../src/api', () => {
-  const sql = vi.fn(async () => []);
+  const sql = vi.fn(async () => [])
   return {
     sql,
     sqlGuarded: sql,
     readDir: vi.fn(async () => []),
     readDirGuarded: vi.fn(async () => []),
     pushMsg: vi.fn(),
-  };
-});
+  }
+})
 
-import { sqlGuarded } from '../src/api';
-import {
-  applyCatalogBlockDelta,
-  fetchCatalogBlockDelta,
-  resolveCatalogInventoryFromSources,
-  resolveCatalogPipeline,
-  resolveCatalogPipelineFromEntries,
-  type CatalogSupportData,
-} from '../src/utils/asset-catalog';
-import { extractBlockEntryNames, type PreExtractedBlockEntry } from '../src/utils/siyuan-db';
-
-const sqlMock = vi.mocked(sqlGuarded);
+const sqlMock = vi.mocked(sqlGuarded)
 
 function entry(id: string, names: string[]): PreExtractedBlockEntry {
   return {
@@ -33,28 +41,52 @@ function entry(id: string, names: string[]): PreExtractedBlockEntry {
     path: `/d-${id}.sy`,
     hpath: `/文档${id}`,
     rawAssetNames: names,
-  };
+  }
 }
 
 describe('增量块引用校验 fetchCatalogBlockDelta', () => {
   beforeEach(() => {
-    vi.clearAllMocks();
-  });
+    vi.clearAllMocks()
+  })
 
   it('三路查询：近期变更 + ial 全量 + 存在性分片核查', async () => {
     sqlMock.mockImplementation(async (stmt: string) => {
       if (stmt.includes("updated >= '20261001120000'")) {
         return [
           // 新增引用的块
-          { id: 'blk-new', root_id: 'doc-n', box: 'box-1', markdown: '![x](assets/new.png)', path: '/n.sy', hpath: '/N', ial: '' },
+          {
+            id: 'blk-new',
+            root_id: 'doc-n',
+            box: 'box-1',
+            markdown: '![x](assets/new.png)',
+            path: '/n.sy',
+            hpath: '/N',
+            ial: '',
+          },
           // 引用被删除的块（markdown 不再含 assets/）
-          { id: 'blk-cleared', root_id: 'doc-c', box: 'box-1', markdown: '纯文本', path: '/c.sy', hpath: '/C', ial: '' },
+          {
+            id: 'blk-cleared',
+            root_id: 'doc-c',
+            box: 'box-1',
+            markdown: '纯文本',
+            path: '/c.sy',
+            hpath: '/C',
+            ial: '',
+          },
         ]
       }
       if (stmt.includes("ial LIKE '%assets/%'")) {
         return [
           // 题头图：仅 ial 携带引用、updated 不变（内核 setBlockAttrs 不更新 updated）
-          { id: 'blk-doc', root_id: 'doc-d', box: 'box-1', markdown: '', path: '/d.sy', hpath: '/D', ial: '{: title-img="assets/cover.png"}' },
+          {
+            id: 'blk-doc',
+            root_id: 'doc-d',
+            box: 'box-1',
+            markdown: '',
+            path: '/d.sy',
+            hpath: '/D',
+            ial: '{: title-img="assets/cover.png"}',
+          },
         ]
       }
       if (stmt.includes('id IN')) {
@@ -133,7 +165,12 @@ describe('增量块引用校验 fetchCatalogBlockDelta', () => {
 
 describe('条目化装配与原始块装配的一致性', () => {
   it('同一批原始块，经 resolveCatalogPipeline 与预提取条目装配结果一致', () => {
-    const files = [{ name: 'a.png', size: 1, updated: 1, isDir: false }]
+    const files = [{
+      name: 'a.png',
+      size: 1,
+      updated: 1,
+      isDir: false,
+    }]
     const blocks = [
       {
         id: 'blk-1',
@@ -171,8 +208,18 @@ describe('条目化装配与原始块装配的一致性', () => {
 describe('resolveCatalogInventoryFromSources', () => {
   it('合并主条目与 PDF 标注条目', () => {
     const files = [
-      { name: 'a.png', size: 1, updated: 1, isDir: false },
-      { name: 'b.pdf', size: 2, updated: 1, isDir: false },
+      {
+        name: 'a.png',
+        size: 1,
+        updated: 1,
+        isDir: false,
+      },
+      {
+        name: 'b.pdf',
+        size: 2,
+        updated: 1,
+        isDir: false,
+      },
     ]
     const entries = [entry('e1', ['a.png'])]
     const support: CatalogSupportData & { annotationEntries: any[] } = {
