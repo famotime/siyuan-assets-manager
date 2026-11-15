@@ -223,6 +223,7 @@ async function writeAttributeViewJson(filePath: string, parsed: any, originalTex
  */
 export async function resolveAttributeViewReferences(
   notebookMap: Map<string, string> = new Map(),
+  options: { abortOnError?: boolean } = {},
 ): Promise<Map<string, BlockRef[]>> {
   const assetToRefsMap = new Map<string, BlockRef[]>()
 
@@ -314,6 +315,9 @@ export async function resolveAttributeViewReferences(
     }
   } catch (err) {
     error('[attribute-view] 解析属性视图引用失败:', err)
+    // 复核类调用方（综合清理的前置核查等）秉持"失败即中止"哲学：
+    // 静默返回空 Map 会把仅被数据库引用的资产误判为无引用而遭删除
+    if (options.abortOnError) throw err
   }
 
   return assetToRefsMap

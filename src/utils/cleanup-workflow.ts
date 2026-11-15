@@ -86,19 +86,25 @@ export interface ISingleDeleteResult {
 }
 
 export interface IBatchDeleteResult {
+  /** 仅当全部条目处理成功时为 true；部分失败为 false（磁盘状态已变化，调用方必须刷新） */
   success: boolean
   deletedRegularCount: number
   deletedOriginalCount: number
   deletedMissingCount?: number
+  /** 未能完全处理的条目数（本体删除失败或引用清理失败） */
+  failedCount?: number
   freedBytes: number
   error?: unknown
 }
 
 export interface IUnifiedCleanupResult {
+  /** 仅当全部条目处理成功时为 true；部分失败为 false（磁盘状态已变化，调用方必须刷新） */
   success: boolean
   deletedAssetsCount: number
   deletedOriginalsCount: number
   freedBytes: number
+  /** 未能完全处理的条目数 */
+  failedCount?: number
   /** 实时复核发现已重新获得引用而被安全跳过的候选数 */
   skippedRecentlyReferenced?: number
   error?: unknown
@@ -343,8 +349,15 @@ async function collectRefSnapshots(
 /**
  * 执行资产本体删除与引用清理（画布文件 / 普通文件 / 丢失资源），并采集 IAL 与数据库单元格快照。
  * 快照必须先于删除采集（single 与 batch 两条路径共用）。
+ *
+ * 返回 refCleanupError：文件已删但文档引用清理失败时不能整项抛出——
+ * 那会让上层丢弃本项的审计记录（不可回退）；改为记录失败由上层计为部分失败。
  */
-async function deleteAssetWithRefCleanup(asset: AssetInfo) {
+async function deleteAssetWithRefCleanup(asset: AssetInfo): Promise<{
+  ialSnapshots: Record<string, Record<string, string>>
+  affectedViewCells: Map<string, IAffectedViewCell[]>
+  refCleanupError?: unknown
+}> {
   // 删除前快照：块属性（IAL）与数据库单元格中的引用也会被清理，必须可回退
   const ialSnapshots = asset.isCanvasAsset
     ? {}
@@ -354,17 +367,27 @@ async function deleteAssetWithRefCleanup(asset: AssetInfo) {
     : await captureAttributeViewAssetCells([asset.name])
 
   if (asset.isCanvasAsset) {
-    await deleteCanvasAssetFile(asset, isTrashSupported())
+    // deleteCanvasAssetFile 以返回值而非异常表达失败，必须显式检查
+    const canvasOk = await deleteCanvasAssetFile(asset, isTrashSupported())
+    if (!canvasOk) {
+      throw new Error(t('errors.canvasDeleteFailed', { name: asset.name }))
+    }
   } else if (!asset.isMissing) {
     await deleteAssetFile(asset.name)
   }
+  let refCleanupError: unknown
   if (asset.references && asset.references.length > 0 && !asset.isCanvasAsset) {
-    await removeAssetFromBlocks(asset.references, asset.name)
+    try {
+      await removeAssetFromBlocks(asset.references, asset.name)
+    } catch (refErr) {
+      refCleanupError = refErr
+    }
   }
 
   return {
     ialSnapshots,
     affectedViewCells,
+    refCleanupError,
   }
 }
 
@@ -538,6 +561,7 @@ export async function executeSingleAssetDeletion(
     const {
       ialSnapshots,
       affectedViewCells,
+      refCleanupError,
     } = await deleteAssetWithRefCleanup(asset)
 
     notify(
@@ -547,6 +571,11 @@ export async function executeSingleAssetDeletion(
           ? t('cleanup.canvasDeletedNotify', { name: asset.name })
           : t('cleanup.assetRefsDeletedNotify', { name: asset.name }),
     )
+    if (refCleanupError) {
+      // 文件已删、引用残留：审计记录照常落盘（回退凭据完整），但必须让用户可感知
+      error(`[cleanup-workflow] 单文件删除的引用清理失败: ${asset.name}`, refCleanupError)
+      notify(t('cleanup.refsCleanupFailedNotify'))
+    }
 
     const hasRefs = Boolean(asset.references && asset.references.length > 0 && !asset.isCanvasAsset)
     const item = buildAffectedDeletionRecord(asset, thumbnail, affectedBlockRecords, snippets, ialSnapshots, affectedViewCells)
@@ -578,6 +607,7 @@ export async function executeBatchAssetsDeletion(
   let deletedRegularCount = 0
   let deletedOriginalCount = 0
   let deletedMissingCount = 0
+  let failedCount = 0
   let freedBytes = 0
   const deletedRecords: IDeletedItemRecord[] = []
 
@@ -609,8 +639,18 @@ export async function executeBatchAssetsDeletion(
         const {
           ialSnapshots,
           affectedViewCells,
+          refCleanupError,
         } = await deleteAssetWithRefCleanup(asset)
 
+        // 本项删除已改动文档容器：失效锚点缓存，否则下一个资产捕获的锚点
+        // 基于改动前的子块列表，回退时精确还原会系统性错位
+        anchorCache.clear()
+
+        if (refCleanupError) {
+          // 文件已删但引用残留：记录照常落盘（回退凭据完整），计入部分失败
+          error(`[cleanup-workflow] 批量删除的引用清理失败: ${asset.name}`, refCleanupError)
+          failedCount++
+        }
         if (asset.isMissing) {
           deletedMissingCount++
         } else {
@@ -619,6 +659,7 @@ export async function executeBatchAssetsDeletion(
         }
         deletedRecords.push(buildAffectedDeletionRecord(asset, thumbnail, affectedBlockRecords, snippets, ialSnapshots, affectedViewCells))
       } catch (err) {
+        failedCount++
         error(`[cleanup-workflow] 批量删除普通资源失败: ${asset.name}`, err)
       }
     }
@@ -640,11 +681,15 @@ export async function executeBatchAssetsDeletion(
       countText,
       sizeText: summary.sizeText,
     }))
+    if (failedCount > 0) {
+      notify(t('cleanup.partialFailNotify', { n: failedCount }))
+    }
     return {
-      success: true,
+      success: failedCount === 0,
       deletedRegularCount,
       deletedOriginalCount,
       deletedMissingCount,
+      failedCount,
       freedBytes,
     }
   } catch (e) {
@@ -654,6 +699,8 @@ export async function executeBatchAssetsDeletion(
       success: false,
       deletedRegularCount,
       deletedOriginalCount,
+      deletedMissingCount,
+      failedCount,
       freedBytes,
       error: e,
     }
@@ -718,8 +765,11 @@ export async function executeUnifiedCleanup(
       orphanOriginals = stillOrphanOriginals
 
       // blocks 表核查不到属性视图单元格与画布节点引用——扫描→清理间隙里
-      // 新增的这两类引用必须补一道实时核查，否则仍可能误删
-      const avRefs = await resolveAttributeViewReferences(new Map())
+      // 新增的这两类引用必须补一道实时核查，否则仍可能误删。
+      // resolveAttributeViewReferences 内部吞异常返回空 Map——复核哲学是
+      // "失败即中止"，必须 abortOnError 让外层 catch 拦截并中止本轮清理，
+      // 否则仅被数据库引用的资产会被误判无引用而遭删除
+      const avRefs = await resolveAttributeViewReferences(new Map(), { abortOnError: true })
       const canvasInventory = await scanCanvasAssetsInventory()
       const canvasGlobalRefs = canvasInventory?.globalAssetRefs
       const canvasAssetList = canvasInventory?.canvasAssets || []
@@ -754,6 +804,7 @@ export async function executeUnifiedCleanup(
     }
   }
 
+  let failedCount = 0
   try {
     // 1. 清理普通孤儿资源
     for (const asset of unreferencedAssets) {
@@ -766,7 +817,12 @@ export async function executeUnifiedCleanup(
         }
 
         if (asset.isCanvasAsset) {
-          await deleteCanvasAssetFile(asset, isTrashSupported())
+          // deleteCanvasAssetFile 以返回值而非异常表达失败，必须显式检查，
+          // 否则删除失败的文件仍被计入清理成功并写入删除日志
+          const canvasOk = await deleteCanvasAssetFile(asset, isTrashSupported())
+          if (!canvasOk) {
+            throw new Error(t('errors.canvasDeleteFailed', { name: asset.name }))
+          }
         } else {
           await deleteAssetFile(asset.name)
         }
@@ -779,6 +835,7 @@ export async function executeUnifiedCleanup(
           thumbnail,
         })
       } catch (err) {
+        failedCount++
         error(`[cleanup-workflow] 删除孤儿资源失败: ${asset.name}`, err)
       }
     }
@@ -796,10 +853,14 @@ export async function executeUnifiedCleanup(
       originalCount: deletedOriginalsCount,
       sizeText: summary.sizeText,
     }))
+    if (failedCount > 0) {
+      notify(t('cleanup.partialFailNotify', { n: failedCount }))
+    }
     return {
-      success: true,
+      success: failedCount === 0,
       deletedAssetsCount,
       deletedOriginalsCount,
+      failedCount,
       freedBytes,
       skippedRecentlyReferenced,
     }
@@ -810,6 +871,7 @@ export async function executeUnifiedCleanup(
       success: false,
       deletedAssetsCount,
       deletedOriginalsCount,
+      failedCount,
       freedBytes,
       skippedRecentlyReferenced,
       error: e,

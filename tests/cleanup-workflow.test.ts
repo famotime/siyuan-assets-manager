@@ -24,6 +24,7 @@ import {
 } from '../src/utils/cleanup-workflow'
 import * as deletionLogger from '../src/utils/deletion-logger'
 import * as fileSystem from '../src/utils/file-system'
+import * as rollbackAnchor from '../src/utils/rollback-anchor'
 import * as siyuanBlock from '../src/utils/siyuan-block'
 import * as siyuanDb from '../src/utils/siyuan-db'
 
@@ -513,6 +514,167 @@ describe('cleanup-workflow service', () => {
       const result = await executeUnifiedCleanup(summary)
       expect(result.success).toBe(false)
       expect(result.deletedAssetsCount).toBe(0)
+    })
+    describe('部分失败语义与审计完整性（SM-P1-02/03/04/21）', () => {
+    // 前序用例存在 mockRejectedValue/mockResolvedValue 的持久实现泄漏，逐项重置
+      beforeEach(() => {
+        vi.mocked(siyuanBlock.batchQueryAssetsReferenceCounts).mockReset().mockResolvedValue(new Map())
+        vi.mocked(attributeView.resolveAttributeViewReferences).mockReset().mockResolvedValue(new Map() as any)
+        vi.mocked(siyuanBlock.removeAssetFromBlocks).mockReset().mockResolvedValue(undefined)
+        vi.mocked(siyuanDb.deleteAssetFile).mockReset().mockResolvedValue(undefined)
+        vi.mocked(deletionLogger.recordDeletionBatch).mockReset().mockResolvedValue(undefined)
+        vi.mocked(api.pushMsg).mockReset().mockResolvedValue(undefined)
+      })
+
+      function makeRegularAsset(name: string): AssetInfo {
+        return {
+          name,
+          size: 1000,
+          updated: Date.now(),
+          isDir: false,
+          references: [{
+            id: `blk-${name}`,
+            root_id: 'd1',
+          }],
+          refCount: 1,
+          docCount: 1,
+          isReEditable: false,
+          isOriginal: false,
+        }
+      }
+
+      it('单删：文件已删但引用清理失败时仍落审计记录（可回退），并以通知告知残留', async () => {
+        vi.mocked(siyuanBlock.removeAssetFromBlocks).mockRejectedValueOnce(new Error('block update boom'))
+        const asset = makeRegularAsset('partial.png')
+
+        const result = await executeSingleAssetDeletion(asset)
+
+        // 文件确实已删：成功 + 删除日志（回退凭据）必须落盘
+        expect(result.success).toBe(true)
+        expect(siyuanDb.deleteAssetFile).toHaveBeenCalledWith('partial.png')
+        expect(deletionLogger.recordDeletionBatch).toHaveBeenCalledWith(
+          expect.objectContaining({ actionType: 'single-delete' }),
+        )
+        // 用户可感知引用残留
+        const notified = vi.mocked(api.pushMsg).mock.calls.map((c) => String(c[0]))
+        expect(notified.some((m) => m.includes('文档引用清理失败'))).toBe(true)
+      })
+
+      it('批删：单项引用清理失败计入 failedCount，success=false，其余项照常删除', async () => {
+        vi.mocked(siyuanBlock.removeAssetFromBlocks)
+          .mockRejectedValueOnce(new Error('boom-a'))
+          .mockResolvedValueOnce(undefined)
+
+        const summary: IBatchDeleteSummary = {
+          totalCount: 2,
+          regularCount: 2,
+          originalCount: 0,
+          sizeText: '2 KB',
+          referencedCount: 0,
+          referencedOriginalsCount: 0,
+          regularAssets: [makeRegularAsset('a.png'), makeRegularAsset('b.png')],
+          originalAssets: [],
+        }
+
+        const result = await executeBatchAssetsDeletion(summary)
+
+        expect(result.success).toBe(false)
+        expect(result.failedCount).toBe(1)
+        expect(result.deletedRegularCount).toBe(2)
+        // 两个条目都写入审计记录（失败项的回退凭据同样完整）
+        const batch = vi.mocked(deletionLogger.recordDeletionBatch).mock.calls.at(-1)?.[0]
+        expect(batch?.items.length).toBe(2)
+      })
+
+      it('批删：锚点缓存在每个条目删除后失效（后续资产不得复用改动前的子块列表）', async () => {
+        const seenCaches: Array<{ clearCount: number }> = []
+        vi.mocked(rollbackAnchor.createChildBlocksCache).mockImplementation(() => {
+          const m = new Map()
+        ;(m as any).clearCount = 0
+          const orig = m.clear.bind(m)
+        ;(m as any).clear = () => {
+            ;(m as any).clearCount++
+            orig()
+          }
+          seenCaches.push(m as any)
+          return m as any
+        })
+        vi.mocked(rollbackAnchor.captureBlockAnchors).mockImplementation(async (blocks: any) => blocks as any)
+
+        const summary: IBatchDeleteSummary = {
+          totalCount: 2,
+          regularCount: 2,
+          originalCount: 0,
+          sizeText: '2 KB',
+          referencedCount: 0,
+          referencedOriginalsCount: 0,
+          regularAssets: [makeRegularAsset('c1.png'), makeRegularAsset('c2.png')],
+          originalAssets: [],
+        }
+
+        await executeBatchAssetsDeletion(summary)
+
+        // 两个条目后缓存至少被失效一次（每个条目的删除都会改动文档容器）
+        expect(seenCaches.length).toBe(1)
+        expect(seenCaches[0]!.clearCount).toBeGreaterThanOrEqual(1)
+      })
+
+      it('统一清理：属性视图复核失败即中止本轮（abortOnError），不删除任何文件', async () => {
+        vi.mocked(attributeView.resolveAttributeViewReferences).mockRejectedValueOnce(new Error('av parse boom'))
+
+        const summary: ICleanupSummary = {
+          totalCount: 1,
+          unreferencedCount: 1,
+          unreferencedSizeText: '1 KB',
+          orphanOriginalsCount: 0,
+          orphanOriginalsSizeText: '0 B',
+          sizeText: '1 KB',
+          unreferencedAssets: [makeRegularAsset('orphan.png')],
+          orphanOriginals: [],
+        }
+
+        const result = await executeUnifiedCleanup(summary)
+
+        expect(result.success).toBe(false)
+        expect(siyuanDb.deleteAssetFile).not.toHaveBeenCalledWith('orphan.png')
+        expect(deletionLogger.recordDeletionBatch).not.toHaveBeenCalled()
+      })
+
+      it('统一清理：画布删除返回 false 计入失败，不写入删除日志', async () => {
+        const { deleteCanvasAssetFile } = await import('../src/utils/canvas-asset')
+        vi.mocked(deleteCanvasAssetFile).mockResolvedValueOnce(false)
+
+        const canvasAsset: AssetInfo = {
+          name: 'canvas-1.sym',
+          size: 500,
+          updated: Date.now(),
+          isDir: false,
+          references: [],
+          refCount: 0,
+          docCount: 0,
+          isReEditable: false,
+          isOriginal: false,
+          isCanvasAsset: true,
+          canvasAssetStoragePath: '/data/storage/petal/siyuan-canvas/canvas-1.sym',
+        }
+        const summary: ICleanupSummary = {
+          totalCount: 1,
+          unreferencedCount: 1,
+          unreferencedSizeText: '0.5 KB',
+          orphanOriginalsCount: 0,
+          orphanOriginalsSizeText: '0 B',
+          sizeText: '0.5 KB',
+          unreferencedAssets: [canvasAsset],
+          orphanOriginals: [],
+        }
+
+        const result = await executeUnifiedCleanup(summary)
+
+        expect(result.success).toBe(false)
+        expect(result.failedCount).toBe(1)
+        expect(result.deletedAssetsCount).toBe(0)
+        expect(deletionLogger.recordDeletionBatch).not.toHaveBeenCalled()
+      })
     })
   })
 })

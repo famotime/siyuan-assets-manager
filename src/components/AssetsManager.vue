@@ -1682,11 +1682,10 @@ async function handleBatchDelete() {
 
   deletionBusy.value = true
   try {
-    const result = await executeBatchAssetsDeletion(summary)
-    if (result.success) {
-      clearSelection()
-      await loadData({ force: true })
-    }
+    await executeBatchAssetsDeletion(summary)
+    // 无论整体成败都必须刷新：部分失败时磁盘与引用状态同样已发生变化
+    clearSelection()
+    await loadData({ force: true })
   } finally {
     deletionBusy.value = false
   }
@@ -1716,10 +1715,9 @@ async function handleUnifiedCleanup() {
 
   deletionBusy.value = true
   try {
-    const result = await executeUnifiedCleanup(summary)
-    if (result.success) {
-      await loadData({ force: true })
-    }
+    await executeUnifiedCleanup(summary)
+    // 无论整体成败都必须刷新：部分失败时磁盘状态同样已发生变化
+    await loadData({ force: true })
   } finally {
     deletionBusy.value = false
   }

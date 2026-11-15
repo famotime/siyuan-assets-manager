@@ -194,11 +194,13 @@
     "other": "[High-risk warning] This original image is linked by re-edited images in {n} documents!\nDeleting this original image means these images can no longer be restored to layers or re-edited.\n\nAre you sure you want to delete original image {name}?\n{trashHint}"
   },
   "cleanup.originalTrashHint": "(Will be moved to the OS recycle bin)",
+  "cleanup.partialFailNotify": "{n} asset(s) could not be fully processed (see logs for details). The list has been refreshed to the current state",
   "cleanup.plainConfirmNoTrash": "[WARNING] The current environment does not support the OS recycle bin. Are you sure you want to permanently delete {name}?\nNote: the physical file will be erased directly and cannot be undone, and the corresponding reference blocks in documents will also be cleaned up.",
   "cleanup.plainConfirmTitle": "Confirm Deletion",
   "cleanup.plainConfirmTrash": "Are you sure you want to delete {name}?\nNote: the file will be moved to the OS recycle bin, and the corresponding reference blocks in documents will also be cleaned up.",
   "cleanup.plainMultiDocWarning": "[Multi-doc shared warning] This asset is referenced by {docCount} different documents!\nAfter deletion, the reference blocks in all {docCount} documents will be cleaned up together.\n\n{message}",
   "cleanup.recheckFailedNotify": "Pre-cleanup reference recheck failed; this cleanup round has been aborted. Please try again later",
+  "cleanup.refsCleanupFailedNotify": "The file was deleted, but cleaning up document references failed. Refresh and check for leftover references; use deletion history rollback if needed",
   "cleanup.recheckSkippedNotify": {
     "one": "Live recheck found {n} candidate that had regained references; skipped automatically",
     "other": "Live recheck found {n} candidates that had regained references; skipped automatically"
@@ -662,6 +664,7 @@
   "errors.deltaExistenceCheckFailed": "Incremental verification existence check failed; the previous snapshot and watermark were kept",
   "errors.protectedAssetDelete": "System-critical file [{name}] is protected and cannot be deleted",
   "errors.assetDeleteFailed": "Failed to delete asset file [{name}]",
+  "errors.canvasDeleteFailed": "Failed to delete canvas asset file [{name}]",
   "errors.enlivenObjectsInvalid": "The enlivenObjects callback did not return an object array",
   "errors.blobBytesUnavailable": "Cannot read raw bytes from Blob in this environment",
   "errors.blobReadFailed": "FileReader failed to read the Blob data",
