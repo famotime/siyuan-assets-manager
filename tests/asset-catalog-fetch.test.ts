@@ -13,6 +13,7 @@ vi.mock('../src/utils/file-system', () => ({
 }));
 vi.mock('../src/utils/siyuan-block', () => ({
   queryAllReEditableBlocks: vi.fn(),
+  BLOCK_EXISTENCE_CHUNK: 900,
 }));
 vi.mock('../src/utils/attribute-view', () => ({
   resolveAttributeViewReferences: vi.fn(),
