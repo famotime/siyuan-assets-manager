@@ -35,6 +35,9 @@ jobs:
       - name: Typecheck (if available)
         run: pnpm run --if-present typecheck
 
+      - name: Lint
+        run: pnpm lint
+
       - name: Build plugin package
         run: pnpm run build
 
