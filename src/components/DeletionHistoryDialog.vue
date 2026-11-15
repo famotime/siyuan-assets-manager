@@ -171,13 +171,13 @@
             <div v-if="isRollbackBlocked" class="presence-warning is-blocked">
               <AlertCircle :size="14" class="presence-icon" />
               <div>
-                <strong>{{ t('history.blockedTitle') }}</strong>{{ t('history.blockedBefore') }}<strong>{{ missingRollbackFiles.length }}</strong>{{ t('history.blockedAfter') }}
+                <strong>{{ t('history.blockedTitle') }}</strong>{{ t('history.blockedBefore') }}<strong>{{ missingRollbackFiles.length }}</strong>{{ t('history.blockedAfter', { n: missingRollbackFiles.length }) }}
               </div>
             </div>
             <div v-else-if="missingRollbackFiles.length > 0" class="presence-warning">
               <AlertCircle :size="14" class="presence-icon" />
               <div>
-                <strong>{{ t('history.missingHintTitle') }}</strong>{{ t('history.missingHintBefore') }}<strong>{{ missingRollbackFiles.length }}</strong>{{ t('history.missingHintMid') }}<code>data/assets/</code>{{ t('history.missingHintAfter') }}
+                <strong>{{ t('history.missingHintTitle') }}</strong>{{ t('history.missingHintBefore') }}<strong>{{ missingRollbackFiles.length }}</strong>{{ t('history.missingHintMid', { n: missingRollbackFiles.length }) }}<code>data/assets/</code>{{ t('history.missingHintAfter') }}
               </div>
             </div>
 

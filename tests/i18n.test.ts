@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import enUS from '../src/i18n/en_US.json'
 import zhCN from '../src/i18n/zh_CN.json'
 import { t, getUiLang, isZhUi } from '../src/i18n'
@@ -95,6 +95,11 @@ describe('language detection', () => {
     ;(window as any).siyuan.config = (window as any).siyuan.config || {}
     ;(window as any).siyuan.config.lang = lang
   }
+
+  afterEach(() => {
+    // 还原全局 lang，避免污染同文件后续用例
+    setLang(originalLang)
+  })
 
   it('maps en-US host language to non-Chinese UI', () => {
     setLang('en-US')
