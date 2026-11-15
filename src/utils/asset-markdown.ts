@@ -113,6 +113,14 @@ export function splitFileAnnotationRef(reference: string): { assetLink: string; 
 /** 匹配本地 assets 链接的前缀（支持根路径、当前相对路径、上级相对路径、URL 编码点路径） */
 const ASSET_PREFIX_REGEX_STR = '(?:(?:\\.\\.\\/|\\.\\/|\\/|%2e%2e\\/|%2E%2E\\/)+)?'
 
+// 模块级预编译：主扫描对每个引用块都要调用 extractAssetNamesFromMarkdown，
+// 每次调用现场 new RegExp × 4 在大工作空间上是可观的分配开销。
+// 下方统一用 matchAll 消费（内部克隆正则，不共享 lastIndex），模块级复用安全
+const QUOTED_PATH_REGEX = new RegExp(`(["'])(${ASSET_PREFIX_REGEX_STR}assets\\/(?:(?!\\1)[^\\r\\n])+?)\\1`, 'gi')
+const CSS_URL_REGEX = new RegExp(`url\\(\\s*(?:['"]?)((?:${ASSET_PREFIX_REGEX_STR}|(?:\\/data\\/))assets\\/[^'")]+?)(?:['"]?)\\s*\\)`, 'gi')
+const ANNOT_SYNTAX_REGEX = new RegExp(`<<\\s*(${ASSET_PREFIX_REGEX_STR}assets\\/[^\\s"]+?)(?:\\s+"[^"]*")?\\s*>>`, 'gi')
+const BARE_PATH_REGEX = new RegExp(`(?:^|[\\s<])(${ASSET_PREFIX_REGEX_STR}assets\\/[^\\s"'\\]\\?#>]+)`, 'gi')
+
 export function extractAssetNamesFromMarkdown(markdown: string): string[] {
   if (!markdown) return []
   const assets: string[] = []
@@ -127,30 +135,22 @@ export function extractAssetNamesFromMarkdown(markdown: string): string[] {
 
   // 2. 引号包裹的路径（HTML 属性形式，如 src="...assets/x.png", poster="...", data-assets="..."）
   // 允许文件名包含另一种引号（如双引号包裹中含单引号 "assets/it's.png"）
-  const quotedPathRegex = new RegExp(`(["'])(${ASSET_PREFIX_REGEX_STR}assets\\/(?:(?!\\1)[^\\r\\n])+?)\\1`, 'gi')
-  let quotedMatch: RegExpExecArray | null
-  while ((quotedMatch = quotedPathRegex.exec(normalized)) !== null) {
+  for (const quotedMatch of normalized.matchAll(QUOTED_PATH_REGEX)) {
     assets.push(...cleanAndDecodeAssetName(quotedMatch[2]))
   }
 
   // 3. CSS url(...) 形式（如 background-image: url("...assets/x.png") 或 url(/data/assets/x.png)）
-  const cssUrlRegex = new RegExp(`url\\(\\s*(?:['"]?)((?:${ASSET_PREFIX_REGEX_STR}|(?:\\/data\\/))assets\\/[^'")]+?)(?:['"]?)\\s*\\)`, 'gi')
-  let urlMatch: RegExpExecArray | null
-  while ((urlMatch = cssUrlRegex.exec(normalized)) !== null) {
+  for (const urlMatch of normalized.matchAll(CSS_URL_REGEX)) {
     assets.push(...cleanAndDecodeAssetName(urlMatch[1]))
   }
 
   // 4. 思源标注形如 <<...assets/doc.pdf/... "anchor">>
-  const annotSyntaxRegex = new RegExp(`<<\\s*(${ASSET_PREFIX_REGEX_STR}assets\\/[^\\s"]+?)(?:\\s+"[^"]*")?\\s*>>`, 'gi')
-  let annotMatch: RegExpExecArray | null
-  while ((annotMatch = annotSyntaxRegex.exec(normalized)) !== null) {
+  for (const annotMatch of normalized.matchAll(ANNOT_SYNTAX_REGEX)) {
     assets.push(...cleanAndDecodeAssetName(annotMatch[1]))
   }
 
   // 5. 裸路径：认行首/空白/思源标注分隔的情形
-  const barePathRegex = new RegExp(`(?:^|[\\s<])(${ASSET_PREFIX_REGEX_STR}assets\\/[^\\s"'\\]\\?#>]+)`, 'gi')
-  let bareMatch: RegExpExecArray | null
-  while ((bareMatch = barePathRegex.exec(normalized)) !== null) {
+  for (const bareMatch of normalized.matchAll(BARE_PATH_REGEX)) {
     let rawVal = bareMatch[1]
     if (rawVal.startsWith('<')) {
       rawVal = rawVal.replace(/^<+/, '')

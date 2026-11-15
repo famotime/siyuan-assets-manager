@@ -566,9 +566,15 @@ export async function captureAttributeViewAssetCells(
           const fields = extractValueFields(value);
           if (fields.length === 0) continue;
 
-          const matchedNames = targets.filter((name) =>
-            fields.some((field) => extractAssetNamesFromMarkdown(field.text).includes(name))
-          );
+          // 每个字段只跑一次名称提取，避免 目标数×字段数 次重复正则解析
+          const fieldNames = new Set<string>();
+          for (const field of fields) {
+            for (const n of extractAssetNamesFromMarkdown(field.text)) {
+              fieldNames.add(n);
+            }
+          }
+
+          const matchedNames = targets.filter((name) => fieldNames.has(name));
           if (matchedNames.length === 0) continue;
 
           for (const name of matchedNames) {

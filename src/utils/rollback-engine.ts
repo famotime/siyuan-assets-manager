@@ -11,6 +11,7 @@ import {
   type IRollbackReport,
 } from './deletion-logger';
 import { log, warn, error } from './logger';
+import { mapWithConcurrency } from './concurrency';
 import { t } from '@/i18n';
 
 export interface IRollbackExecutionResult {
@@ -109,20 +110,18 @@ export async function checkRollbackFilePresence(
   batch: IDeletionBatch
 ): Promise<Array<{ fileName: string; present: boolean }>> {
   const names = getRollbackChecklist(batch);
-  const result: Array<{ fileName: string; present: boolean }> = [];
 
-  for (const fileName of names) {
+  // 并发预检：批量批次可达上百个文件，串行 await 在 HTTP 模式下是一次次 HEAD 往返
+  return await mapWithConcurrency(names, 6, async (fileName) => {
     let present = false;
     try {
       const stat = await defaultStorage.statAsset(fileName);
       present = Boolean(stat);
-    } catch (e) {
+    } catch {
       present = false;
     }
-    result.push({ fileName, present });
-  }
-
-  return result;
+    return { fileName, present };
+  });
 }
 
 /**
