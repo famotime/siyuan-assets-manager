@@ -1,6 +1,6 @@
 import LZString from 'lz-string';
 import type { IAssetReEditMetadata, IVectorLayerData } from '../types/reedit';
-import { warn, error } from './logger';
+import { log, warn, error } from './logger';
 
 /** 自适应压缩阈值（字节）：大于等于 2KB 时进行 lz-string 压缩 */
 export const COMPRESSION_THRESHOLD_BYTES = 2048;
@@ -155,4 +155,65 @@ export function calculateSimpleHash(input: string): string {
     hash = (hash * 33) ^ input.charCodeAt(i);
   }
   return (hash >>> 0).toString(16);
+}
+
+
+/** resolveReEditMetadata 的依赖注入缝隙：调用方传入真实 I/O 实现，便于单测与保持分层 */
+export interface ReEditResolveDeps {
+  /** 读取 Sidecar 元数据（file-system.readAssetMetadataFile） */
+  readMetadataFile: (assetName: string) => Promise<IAssetReEditMetadata | null>;
+  /** 写入 Sidecar 元数据（file-system.saveAssetMetadataFile，用于即时自愈迁移） */
+  saveMetadataFile: (assetName: string, metadata: IAssetReEditMetadata) => Promise<void>;
+  /** 推断块 ID（无显式 blockId 时经目录信息定位 reEditBlockId 或唯一引用） */
+  findReEditBlockId?: (assetName: string) => Promise<string | undefined>;
+  /** 读取块属性中的二次编辑元数据（siyuan-block.getImageBlockReEditData） */
+  getBlockReEditData: (blockId: string) => Promise<IAssetReEditMetadata | null>;
+}
+
+/**
+ * 二次编辑元数据解析编排（从 ImageEditorDialog watch(visible) 机械搬移）：
+ * ① Sidecar 优先（全局真理源，不随块删除而丢失）→
+ * ② 未命中时回退块属性查找（向前兼容，无显式块 ID 时经 findReEditBlockId 推断）→
+ * ③ 即时自愈迁移（块属性命中后立即补写 Sidecar）。
+ * 任何来源失败均降级告警不中断（与搬移前行为逐字一致）。
+ */
+export async function resolveReEditMetadata(
+  assetName: string,
+  blockId: string | undefined,
+  deps: ReEditResolveDeps,
+): Promise<IAssetReEditMetadata | null> {
+  // 1. 优先从 Sidecar 读取元数据（全局真理源，不随块删除而丢失）
+  let meta: IAssetReEditMetadata | null = null;
+  try {
+    meta = await deps.readMetadataFile(assetName);
+  } catch (sidecarErr) {
+    warn('[ImageEditorDialog] 读取 Sidecar 元数据失败:', sidecarErr);
+  }
+
+  // 2. 若 Sidecar 未命中，回退到块属性查找（向前兼容）
+  let targetBlockId = blockId;
+  if (!meta) {
+    if (!targetBlockId && deps.findReEditBlockId) {
+      try {
+        targetBlockId = await deps.findReEditBlockId(assetName);
+      } catch (e) {}
+    }
+
+    if (targetBlockId) {
+      try {
+        meta = await deps.getBlockReEditData(targetBlockId);
+        // 即时自愈：如果从块中读到了历史元数据，立即补迁至 Sidecar
+        if (meta) {
+          try {
+            await deps.saveMetadataFile(assetName, meta);
+            log(`[ImageEditorDialog] 成功将块 ${targetBlockId} 的元数据自愈迁移至 Sidecar: ${assetName}.json`);
+          } catch (migErr) {}
+        }
+      } catch (err) {
+        warn('[ImageEditorDialog] 查询块二次编辑元数据失败:', err);
+      }
+    }
+  }
+
+  return meta;
 }

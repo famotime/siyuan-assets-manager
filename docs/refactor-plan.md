@@ -2,53 +2,68 @@
 
 ## 1. 项目快照
 
-- 生成日期：2026-11-08
+- 生成日期：2026-11-15
 - 范围：`siyuan-assets-manager`（思源笔记资源管家插件）v1.2.3 全代码库
-- 背景：上一轮重构（2026-09-22，RF-001~006）已全部完成并随 v1.2.2 发布。此后代码演进了引用校验、i18n 英文化、体积补全性能、快照秒开与三路增量校验等多个版本，需基于当前代码做新一轮分析与重构。
-- 目标：在不改变任何用户可见行为的前提下——① 打破 utils 层三角循环依赖；② 为核心数据一致性逻辑（定向更新）补齐零覆盖测试；③ 消除组件间与模块内的逐行级重复；④ 刷新架构文档。
-- 文档刷新目标：`docs/project-structure.md`、`README.md`、`README.zh_CN.md`
-- 当前基线验证：`pnpm test` → **49 套件 / 454 测试全部通过**（2026-11-08）。
-- 仓库现状备注：工作区存在用户先前的未提交改动（3 个中文 docs 已删除、新增 `docs/reference/`、`.zcode/`），与本轮重构无关，不触碰。
+- 背景：上一轮重构（2026-11-08，RF-001~008 + 遗留 1-3）已全部完成并提交（21d41cf、16e221c、82af151）。本轮基于当前代码做全新分析，三路并行审查：utils 大模块深审、组件层重复审查、测试覆盖缺口审计。
+- 目标：在不改变用户可见行为（除明确标注的缺陷修复）的前提下——① 修复引用匹配口径缺陷（前缀误伤、外链 URL 误清理）；② 消除 cleanup-workflow / image-editor / deduplicate 三处大型重复；③ 补齐 api/file-system/storage 等零覆盖核心链路测试；④ 清理约 300 行死代码；⑤ 补强模块边界规则；⑥ 刷新架构文档。
+- 文档刷新目标：`docs/project-structure.md`、`README.md`
+- 当前基线验证：`pnpm test` → **55 套件 / 526 测试全部通过**（2026-11-15）。
+- 仓库现状：工作区干净，全部改动已提交。
 
 ## 2. 架构与模块分析
 
-### 2.1 utils 层
+### 2.1 发现汇总（三路审查）
 
-| 模块 | 行数 | 当前职责 | 主要痛点 | 测试覆盖情况 |
-| --- | --- | --- | --- | --- |
-| `siyuan-db.ts` | 607 | 依赖根：领域类型 + 纯装配（L25–355）+ 高层 API 编排（L393–607） | **循环依赖 3 个顶点**（⇄asset-catalog、⇄siyuan-block、⇄attribute-view）；`isIgnoredSystemAsset` 与 asset-catalog 逐字重复；`getAssetInfoByName` 128 行单函数 5 件事 | `siyuan-db.test.ts` 约 24 例，纯装配部分覆盖良好 |
-| `asset-catalog.ts` | 1060 | 目录扫描 6 类职责：枚举过滤 / 纯装配流水线 / 两阶段扫描编排 / 增量校验 / 内存缓存 / stat 补全 | 纯装配（约 400 行）与 I/O 编排混居；`resolveCatalogPipelineFromEntries` 253 行内 3 段同构循环；分批 ID 核查与 siyuan-block 三处同构；被 AssetsManager.vue 14 符号大 import 绑死 | 装配管线 8 例 + cache + incremental；`fetchCatalogFiles` 降级分支与 `fetchCatalogSupportData` 迁移写路径零覆盖 |
-| `attribute-view.ts` | 832 | 纯解析 / 引用解析 / 写联动 / 单元格快照与两套回退 | "列目录→读→blobToText" 样板 ×5 重复；`cellsByView` 分组 ×2；两个 restore 合计 208 行近半复制粘贴 | `attribute-view.test.ts` 19 例覆盖最好；`extractValueFields` 疑似漏采 url 字段（行为疑点，见 RF-005） |
-| `siyuan-block.ts` | 703 | 引用查询 / 替换删除写编排 / re-edit 属性 CRUD / 批量核查 | `replaceAssetInBlocks` 140 行单函数 6 件事；`hasAssetIn` 闭包 ×3；kramdown 兜底 ×2；flushTransaction try/catch ×4 | replace/remove 共 11 例；replace 的 kramdown 兜底分支未测 |
-| `asset-list.ts` | 660 | 类型 + 媒体判定 + 格式化 + 过滤排序 + 清理统计 + 文档分组（5 类职责） | 文档分组约 256 行自成一体；"未引用资产"条件 ×3 重复 | `asset-list.test.ts` + 4 个分组测试文件，保护最全 |
-| `canvas-asset.ts` / `image-editor.ts` | 606/701 | 画布扫描/删除 + UI 集成；编辑器几何/位图管线 | `openCanvasInTab` UI 耦合混在 utils；image-editor 的 host-isolation 转发层冗余 | canvas 覆盖良好；image-editor 异步位图管线无直接单测 |
+| 类别 | 关键发现 | 证据位置 |
+| --- | --- | --- |
+| **真 bug** | `removeAssetFromMarkdownSingle` 的 pathRegex 无终止符守卫：删除 `pic.png` 会连带损坏同文档 `pic.png.bak`、`pic.png_thumb.jpg` 引用（replace 侧已修复，remove 侧漏改）；已实证 `![bak](assets/pic.png.bak)` → `![bak](.bak)` | `asset-markdown.ts:387`（对照 buildAssetPathRegex:280-282） |
+| **真 bug** | 外链 URL 误清理链：AV 检测 `text.includes('assets/foo.png')` 命中外链 `https://cdn.example.com/assets/foo.png` → removeAssetFromMarkdown 将其改坏为 `https://cdn.example.com/`；引用计数口径（extractMarkdownLinkAssets 协议拒绝）从未计入外链，即"没算引用却被改写且无快照回退"。上一轮遗留事项 9.4 的正式闭环 | `attribute-view.ts:388-389,413,421-427,432`、`asset-markdown.ts:387`、`asset-markdown.ts:230-231`（fallback 绕过协议拒绝，提取完整 URL 为"垃圾名"污染引用明细） |
+| 谓词重复 | `hasAssetIn`（`includes(assets/name) || encoded` 变体）在 siyuan-block 手写 **10 处**（3 处闭包 + 5 处内联），且是外链误清理链的检测起点 | `siyuan-block.ts:107,132,144,154,281,317,352,459,469` |
+| 大型重复 | cleanup-workflow 三执行函数：引用块快照采集循环 ×2 逐字重复（29 行）、删除前三联快照 + 删除序列 ×2（16 行）、删除记录构造 ×2（15 行）、recordDeletionBatch 包装 ×2（13 行）、底图删除循环 ×2（25 行）、`isTrashSupported() ? 'os-trash' : 'permanent'` ×4；合计可减 **120-150 行** | `cleanup-workflow.ts:333-361/468-497、365-381/501-516、399-413/525-539、571-585/743-756、546-570/717-741、289/391/573/744` |
+| 大型重复 | image-editor 三段异步函数 Promise 包装骨架**逐字三连**（resolved 旗标 + setTimeout 保底 + img.onload/onerror + cleanup，共约 150 行）；两个行为核心纯函数埋在异步体里不可单测（`< 0.02`、`< 10` 魔法数） | `image-editor.ts:103-155、340-440、603-690`；纯函数候选：`computeTrimTargetSize`（380-396）、`computeThumbnailSize`（642-652）、`extractDataUrlMime`（142/424 重复 ×2） |
+| 大型重复 | `scanDuplicates` 单函数 346 行：exact/similar 分组装配同构 ×2、进度节流 ×2、并查集聚类不可单测、O(n²) 相似度双重计算（union 判定与组内平均对同一对 dHash 各算一遍） | `deduplicate.ts:256-601`（装配 397-421/550-586、聚类 515-546、重复计算 529-536/569-574） |
+| 超长函数 | `replaceAssetInBlocks` 141 行 7 件事（重查→kramdown 兜底→快照→正文替换→IAL 替换→re-edit 元数据→AV 同步→flush）；**replace 侧 kramdown 兜底分支零测试**（remove 侧有）；flushTransaction try/catch ×4（末处裸 catch） | `siyuan-block.ts:87-227、364-373、222-431` |
+| 零覆盖 | `api.ts` 整文件 mock-only：request 契约（code!==0→null）、getChildBlocks null/空数组区分（rollback-anchor 降级链的输入契约）、sqlGuarded/readDirGuarded 实际接线、putFile FormData 组装 | `api.ts:11-17、146-153、48-56、70-84` |
+| 零覆盖 | `file-system.ts` 删除链路真实实现从未运行：deleteAsset trash/permanent 两路径处处被 mock、renameAssetFile 级联零覆盖；`copyAssetToOriginals` 全仓库零引用（死导出） | `file-system.ts:65-70、87-103、144-156` |
+| 零覆盖 | `storage/index.ts` detectStorageAdapter 整函数零执行（生产入口 defaultStorage 的适配器选择无测试）；三个 deleteToTrash 门面方法"适配器不支持→普通 delete"回退分支零覆盖；readAssetMetadata JSON.parse 失败→null 零覆盖 | `storage/index.ts:71-98、154-200、227-234` |
+| 零覆盖 | image-editor 三个导出函数零覆盖：prepareCanvasExport（含裁剪回退链）、trimAndScaleDataUrl（3s 超时/全透明回退）、adjustDataUrlResolution（2s 超时回退） | `image-editor.ts:517-575、332-441、94-156` |
+| 死代码 | DeletionHistoryDialog：`getBatchAffectedDocIds` 零引用（15 行）、未用导入 ×2、**约 225 行不可达卡片重复 CSS**（scoped 下无宿主，与 DeletionHistoryCard.vue 逐行重复）；AssetsManager：未用导入 ×2、无消费 re-export ×1；ImageEditorDialog：`isEditorReady` 只写不读 ×4 | `DeletionHistoryDialog.vue:590-604、235/238、828-1107`、`AssetsManager.vue:350/408/1099`、`ImageEditorDialog.vue:110/169/271/374` |
+| 边界违规 | ImageEditorDialog 从 `'../index'`（应用根）导入常量，实际 `src/index.ts:19` 只是 re-export utils——全仓库唯一一处组件→index 导入；module-boundaries 测试未封该方向 | `ImageEditorDialog.vue:86` → `src/index.ts:19` → `@/utils/editor-tools` |
+| 组件重复 | formatTime ×2 逐字符重复且是对 `formatAssetTime` 的重实现；getItemDocIds 同型 ×2 + 收集逻辑变体 ×2（共 4 份）；doc-jump i18n 选项对象三处手工组装 | `DeletionHistoryDialog.vue:443-452/609-617`、`DeletionHistoryCard.vue:218-227/265-273`、`AssetsManager.vue:1239-1287`、`DeduplicateDialog.vue:881-893` |
+| 组件内抽取 | ImageEditorDialog `watch(visible)` 125 行（全项目最长单函数，该组件零测试）内含 re-edit 元数据解析编排（Sidecar 优先→块属性回退→自愈迁移）；拆卸块同文件重复 ×3；save() payload 构造 ×2 | `ImageEditorDialog.vue:161-286、269-285/288-303/392-403、455-497` |
 
-### 2.2 组件层
+### 2.2 测试覆盖态势
 
-| 组件 | 行数 | 主要痛点 | 测试覆盖情况 |
-| --- | --- | --- | --- |
-| `AssetsManager.vue` | 2087 | `applyTargetedAssetUpdate` 146 行（全仓最长函数、分支矩阵最大、**直接测试为零**）；canvas 路径解析片段 ×3 重复 | toolbar/doc-sort/video-preview 3 个挂载测试；定向更新逻辑零覆盖 |
-| `VirtualAssetList.vue` + `DocumentAssetGroupList.vue` | 737+1118 | **缩略图 Blob URL 缓存约 62 行逐行级重复 ×2**；行点击三态选择（Shift 区间/Ctrl 切换/单选）逻辑重复 ×2；asset 行模板结构重复 | `document-asset-group-list.test.ts` 10 例 + `doc-group-rows.test.ts` 15 例，保护完备 |
-| `AssetsManager.vue` / `DeduplicateDialog.vue` / `DeletionHistoryDialog.vue` | — | **文档跳转逻辑三份拷贝**（画布判定→openCanvasInTab、伪引用判定、`filterExistingBlockIds` 失效预检、openTab action 契约），承载高危 UX 路径 | dialog 侧有跳转用例；三处契约靠各自测试分散保护 |
-| `DeduplicateDialog.vue` | 1646 | `import { usePlugin } from '../main'` 违反既有边界规则先例（utils 层已被 `module-boundaries.test.ts` 禁止，组件层漏网）；批量合并确认文案拼接不可测 | 无组件级挂载测试 |
+- 45 个 utils/storage 模块中 **40 个 direct**、5 个 indirect（catalog-resolve、dedup-normalize、plugin-settings、editor-tools、storage/types——均经门面 re-export 覆盖主链路）。
+- 高风险零覆盖 TOP4：api.ts（全文件）、file-system 删除/重命名真实路径、storage detectStorageAdapter + deleteToTrash 门面回退、image-editor 三个导出函数。
+- 已充分覆盖（无需补测）：rollback-anchor/engine 降级链、attribute-view 快照还原、catalog-snapshot 容错、asset-catalog-fetch 降级链、cleanup-workflow pre-deletion verify 中止。
+
+### 2.3 边界规则现状（tests/module-boundaries.test.ts 仅 3 条规则）
+
+- 现有：R1 utils 禁 import main；R2 asset-model 白名单；R3 catalog/block/attribute-view 禁 import siyuan-db。
+- 缺口：components 层零约束（组件可自由 import `'../index'`，现状已有一处实际违规）；R3 文件列表硬编码。
 
 ## 3. 按优先级排序的重构待办
 
 | ID | 优先级 | 模块/场景 | 涉及文件 | 重构目标 | 风险等级 | 重构前测试清单 | 文档影响 | 状态 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| RF-001 | P0 | 打破 utils 三角循环：抽离 `siyuan-db.ts` 纯函数/类型层 | `src/utils/siyuan-db.ts`、`src/utils/asset-model.ts`（新增）、`src/utils/asset-catalog.ts`、`src/utils/siyuan-block.ts`、`src/utils/attribute-view.ts`、`tests/module-boundaries.test.ts` | 将 `siyuan-db.ts` L25–355（类型 + 纯装配）移入新 `asset-model.ts`；`siyuan-db.ts` re-export 保持 100% 接口兼容；catalog/block/attribute-view 的类型与纯函数引用改指 asset-model，消除 3 条循环边；`isIgnoredSystemAsset` 收敛为单一实现 | 高 | - [x] 基线 `pnpm test` 49/454 全绿；<br>- [x] 现有 `siyuan-db.test.ts`（24 例）经门面 re-export 随迁通过；<br>- [x] `module-boundaries.test.ts` 新增断言：asset-model 零上层依赖、catalog/block/attribute-view 不再 import siyuan-db；<br>- [x] `asset-catalog.test.ts` + `asset-catalog-incremental.test.ts` 全过 | `docs/project-structure.md`：新增 asset-model 职责条目 | done |
-| RF-002 | P0 | 抽离全仓最长函数 `applyTargetedAssetUpdate` 为纯函数并补齐分支矩阵测试 | `src/components/AssetsManager.vue`、`src/utils/asset-targeted-update.ts`（新增）、`tests/asset-targeted-update.test.ts`（新增） | 将 146 行定向更新编排抽为 `applyTargetedAssetUpdate(list, selectedNames, detail, { onInvalidateThumbnail }) → { list, selectedNames }`（deps 注入风格，同 `asset-workflow.ts` 先例）；组件保留薄壳调用；先按当前行为编写表驱动测试再实施 | 高 | - [x] 表驱动测试覆盖（14 例）：rename×旧名存在/缺失、edit 更新、deletedOld 双态、原图引用联动、selectedNames 迁移矩阵、缩略图失效回调（canvas 路径解析归入 RF-004 doc-jump）；<br>- [x] `asset-manager-doc-sort.test.ts`（edit 后重排路径）全过；<br>- [x] 抽离前后组件级测试行为等价 | `docs/project-structure.md`：记录 asset-targeted-update | done |
-| RF-003 | P1 | 消除两个列表组件逐行重复：缩略图缓存与行选择 | `src/components/VirtualAssetList.vue`、`src/components/DocumentAssetGroupList.vue`、`src/utils/asset-thumbnail.ts`（新增）、`src/utils/asset-selection.ts`（新增）、`tests/asset-thumbnail.test.ts`（新增）、`tests/asset-selection.test.ts`（新增） | 抽 `createThumbnailCache` 工厂（deps 注入 `readOriginalImage`/`defaultStorage.read`，覆盖 ObjectURL 创建/释放、Loading 去重、失效释放、getThumbnailSrc 分支）与 `applyRowSelection` 纯函数（Shift 区间/Ctrl 切换/单选） | 中 | - [x] ObjectURL 创建与卸载释放配对、Loading 去重、失效释放无泄漏（11 例）；<br>- [x] getThumbnailSrc 三分支（原图/canvas/普通）；<br>- [x] Shift 区间、Ctrl/Cmd 切换、单选、去重、稀疏窗口条目（12 例）；<br>- [x] `document-asset-group-list.test.ts` 10 例 + `doc-group-rows.test.ts` 15 例全过 | `docs/project-structure.md`：记录两个新模块 | done |
-| RF-004 | P1 | 三组件文档跳转收敛为 `doc-jump.ts` | `src/components/AssetsManager.vue`、`src/components/DeduplicateDialog.vue`、`src/components/DeletionHistoryDialog.vue`、`src/utils/doc-jump.ts`（新增）、`tests/doc-jump.test.ts`（新增） | 抽公共跳转服务：canvas 判定→openCanvasInTab、独立数据库判定、`filterExistingBlockIds` 失效预检与兜底提示、openTab action 契约（`['cb-get-hl','cb-get-focus','cb-get-context']` + `keepCursor`）；i18n 文案与通知时机参数化 | 中 | - [x] canvas 引用走 openCanvasInTab（带/不带标题两种口径，17 例）；<br>- [x] 失效块：提示且不跳转（含多 id 任一存活语义）；<br>- [x] 正常块：openTab 参数契约正确（action 常量防污染）；<br>- [x] `deletion-history-dialog.test.ts` 跳转用例 + `asset-manager-*.test.ts` 全过 | `docs/project-structure.md`：记录 doc-jump | done |
-| RF-005 | P1 | `attribute-view.ts` 读写样板收敛 | `src/utils/attribute-view.ts`、`tests/attribute-view.test.ts` | 抽 `forEachAvJson` 目录迭代器收敛 5 处"列目录→读→blobToText"样板；收敛 `cellsByView` 分组 ×2 与单元格定位 ×2；两个 restore 差异收敛到策略函数；**行为 100% 保持**（含 `extractValueFields` 现状——url 字段疑点仅记录，不在本轮改动） | 中 | - [x] 现有 `attribute-view.test.ts` 19 例全过（格式保真、skip 计数、坏 JSON 容错）；<br>- [x] 新增 2 例：`queryAllAttributeViewBlocks` SQL 成功/失败降级/非数组容错（原为零覆盖） | `docs/project-structure.md`：模块职责描述更新 | done |
-| RF-006 | P1 | `asset-catalog.ts` 装配/编排分层 | `src/utils/asset-catalog.ts`、`src/utils/catalog-resolve.ts`（新增）、`tests/asset-catalog.test.ts` | 将约 400 行纯装配流水线（`resolveCatalogPipelineFromEntries` 等）移入 `catalog-resolve.ts`；`asset-catalog.ts` 作门面 re-export，AssetsManager.vue import 不变；收敛 `resolveCatalogPipelineFromEntries` 内 3 段同构循环与 3 处分批 ID 核查（实施时先核对语义是否完全一致，不一致则抽公共 chunk 辅助而非强行复用） | 中 | - [x] `asset-catalog.test.ts` + cache + incremental + stat-fill + missing-assets + canvas-asset + module-boundaries 共 7 文件 51 例全过；<br>- [x] 2.1/2.2/2.3 三段同构循环收敛为 mergeRenderedAssetRefs 公共尾部（源侧守卫保留原位），sidecar/AV/`.pdf.sya` 等现有用例锁定等价；<br>- [x] 3 处分批 ID 核查**未强行复用**：enrichAnnotationDocPaths（id+hpath 列、静默容错）与 fetchCatalogBlockDelta（id 列、错误上抛）与 siyuan-block.filterExistingBlockIds（保守兜底）语义各异，按计划保留各自实现 | `docs/project-structure.md`：记录 catalog-resolve | done |
-| RF-007 | P2 | 一致性小清理 | `src/components/DeduplicateDialog.vue`、`src/utils/image-editor.ts`、消费组件、`tests/` | ① `usePlugin` 改从 `plugin-context` 导入（对齐边界规则）；② 批量合并确认文案抽 `buildBatchMergeConfirmMessage` 纯函数 + 测试（同 cleanup-workflow 风格）；③ 删除 `image-editor.ts` 对 host-isolation 的冗余转发层，组件直接 import | 低 | - [x] `plugin-context.test.ts` + `plugin-entry.test.ts` 全过；<br>- [x] `image-editor.test.ts` + `tui-bridge.test.ts` 全过（host-isolation 断言改为直接导入）；<br>- [x] buildBatchMergeConfirmMessage 新增 2 例单测（跨组文档去重统计口径 + 相似模式文案切换） | `docs/project-structure.md`：同步说明 | done |
-| RF-008 | P2 | 刷新仓库文档 | `docs/project-structure.md`、`README.md`、`README.zh_CN.md` | 在最后一个获批条目 `done` 后统一刷新：模块清单与职责映射对齐最新目录结构；README 用户可见能力、开发命令核对（`pnpm test` / `pnpm run build`）；不改动用户未提交的 docs 删除/新增 | 低 | - [x] 文档所列文件路径与实际目录 100% 对齐（脚本核对：src/utils 40 文件、tests 54 套件、组件 9 个全部在列，无虚构条目；storage 4 个适配器以汇总行覆盖）；<br>- [x] `pnpm test` 全绿（54 suites / 514 tests）+ `pnpm run build` 产物校验通过后收尾；<br>- [x] README 核对结论：双语 README 为纯功能介绍文档（无开发命令/测试计数章节），本轮重构未改变任何用户可见能力 → 内容无需改动 | 两个文档全部刷新 | done |
+| RF-001 | P0 | 引用匹配口径统一修复（真 bug ×2 + 谓词收敛 ×10→1，上轮遗留 9.4 正式闭环） | `src/utils/asset-markdown.ts`、`src/utils/siyuan-block.ts`、`src/utils/attribute-view.ts`、`tests/asset-markdown.test.ts`、`tests/siyuan-block.test.ts`、`tests/attribute-view.test.ts` | ① `removeAssetFromMarkdownSingle:387` 的 pathRegex 换 `buildAssetPathRegex`（修复 `.bak`/`_thumb` 前缀误伤）；② `extractMarkdownLinkAssets:230-231` fallback 加协议门槛（`://` 完整 URL 不提取为垃圾名）；③ `hasAssetIn` 收敛为单一谓词工厂（siyuan-block 10 处 → 1）并在判定中排除协议前导外链；④ `removeAssetFromAttributeViews`（attribute-view.ts:388-432）url/content/mAsset 检测与改写对齐引用计数口径：外链不再被误清理/误改写，本地引用清理行为不变；⑤ replaceAssetInMarkdown 外链前导不拦的同类问题一并核对修复。**语义锚点**：修复后"检测 ⊇ 引用计数口径，且不越过本地路径边界" | 高 | - [x] 红测试锁定现状缺陷：remove 前缀误伤（`.bak`、`_thumb`）、外链 md 链接被提取为垃圾名、AV url 列外链被误改写（14 例红）；<br>- [x] 现有 asset-markdown（remove/replace 全量）+ siyuan-block（快照/替换/删除）+ attribute-view（清理/快照/回退）测试全过（行为不变式：本地引用清理/替换/计数逐字节保持）；<br>- [x] 新增绿测试：外链 URL 三类位置（md 正文、AV url 列、mAsset）不被误改、不被误清理、不被误计数（17 例新增全绿）；<br>- [x] deduplicate.test.ts + missing-assets.test.ts + cleanup-workflow.test.ts（消费链）全过（全量 55 套件 / 543 测试） | `docs/project-structure.md`：口径约定小节更新 | done |
+| RF-002 | P0 | cleanup-workflow.ts 三执行函数重复收敛 | `src/utils/cleanup-workflow.ts`、`tests/cleanup-workflow.test.ts` | 抽取公共助手：① `collectRefSnapshots(references)`（快照采集循环 ×2→1，带出 batch 版 `hasAnyRollbackableRefs` 标记）；② 单资产删除序列（三联快照 + canvas/missing 分支删除 + removeAssetFromBlocks）合并为共享实现（保留 canvas 三处跳过哨兵）；③ 删除记录构造 + recordDeletionBatch 包装收敛（差异仅 actionType/canRollback 参数化）；④ 底图删除循环 ×2→1；⑤ `getDeleteDestination()` 收敛 `isTrashSupported() ? 'os-trash' : 'permanent'` ×4。预计净减 120-150 行 | 中 | - [x] 现有 cleanup-workflow.test.ts（single/batch/unified 全分支）+ missing-assets.test.ts:309-349 全过（23 例）；<br>- [x] 抽取前后确认：快照语义（IAL/单元格快照先于删除采集）、canvas 跳过哨兵（空 Map/空对象）、actionType 差异逐项保持；unified 的孤儿资源循环保持"纯文件删除、无引用清理"的独立语义不并入共享序列；<br>- [x] `pnpm test` 全量 55 套件 / 543 测试全过 + `npx tsc --noEmit` 0 错误 | `docs/project-structure.md`：模块职责描述更新 | done |
+| RF-003 | P1 | image-editor.ts 异步样板收敛 + 位图管线补测 | `src/utils/image-editor.ts`、`tests/image-editor.test.ts` | ① 抽 `loadImageWithTimeout(src, timeoutMs)`（~30 行）收敛三连 Promise 包装骨架（超时时长参数化：2000/3000/1500ms，保留 once 语义与 objectURL revoke）；② 抽纯函数 `computeTrimTargetSize`（含 `< 0.02`、`< 10` 决策点）、`computeThumbnailSize`、`extractDataUrlMime`（×2→1）并补直测；③ 基于 ① 的新可测缝隙补 prepareCanvasExport / trimAndScaleDataUrl / adjustDataUrlResolution 三个导出函数的降级链测试（超时回退、ctx null、onerror、全透明回退、导出失败回退链） | 中 | - [x] 现有 image-editor.test.ts + tui-bridge.test.ts 全过（46 例）；<br>- [x] 新增：三个纯函数直测（裁剪决策矩阵 0.02/10 阈值、等比缩放短边 ≥1、mime 提取降级，7 例）；<br>- [x] 新增：三函数超时/失败回退链 + prepareCanvasExport 全链路降级（可控 Image 桩 + fake timers + jsdom ctx-null 降级，11 例）；<br>- [x] `pnpm test` 全量 55 套件 / 561 测试全过 + `npx tsc --noEmit` 0 错误 | `docs/project-structure.md`：记录新助手函数 | done |
+| RF-004 | P1 | 零覆盖核心链路补测（纯补测，不改 src） | `tests/api.test.ts`（新增）、`tests/file-system.test.ts`、`tests/storage.test.ts`、`tests/deduplicate.test.ts` | ① api.ts：request 契约（code!==0→null、data===undefined→{}、异常穿透）、getChildBlocks null/空数组区分、putFile FormData 组装（modTime 秒级）、sqlGuarded/readDirGuarded 真实接线（mock fetch 层）；② file-system：deleteAsset trash/permanent 两真实路径（mock storage 适配器）、renameAssetFile 级联（读失败→false、copy+deleteOld、异常→false）；③ storage：detectStorageAdapter 四分支（Electron require / dataDir / workspaceDir / http 兜底）、deleteToTrash 门面"适配器不支持→普通 delete"回退、readAssetMetadata 坏 JSON→null；④ dedup-normalize 经 re-export 补：canonicalName 缺失 throw、captureAttributeViewAssetCells 失败降级 warn | 中 | - [x] 新增测试全绿且断言的是真实实现（api.ts 经 vi.mock('siyuan') 注入可控 fetchSyncPost 首次真实运行，15 例；file-system 删除/重命名真实路径 7 例；storage 探测/门面回退/元数据容错 10 例；dedup-normalize 降级分支 3 例，共 36 例新增）；<br>- [x] `pnpm test` 全量 56 套件 / 597 测试全过 + `npx tsc --noEmit` 0 错误 | `docs/project-structure.md`：测试索引更新 | done |
+| RF-005 | P1 | 组件死代码清理（约 300 行纯删除） | `src/components/DeletionHistoryDialog.vue`、`src/components/DeletionHistoryCard.vue`（仅核对）、`src/components/AssetsManager.vue`、`src/components/ImageEditorDialog.vue` | ① DeletionHistoryDialog：删 `getBatchAffectedDocIds`（零引用）、未用导入 AlertTriangle/CheckCircle2、约 225 行不可达卡片重复 CSS（**硬约束**：保留测试正则钉住的 `.dialog-body{...min-height:0}` 与 `.history-card{...flex-shrink:0}` 两条规则、`.badge` 基类与 `.badge-status.is-missing-file`）；② AssetsManager：删未用导入 Sparkles/splitFileName、无消费 re-export AssetTargetedUpdateDetail；③ ImageEditorDialog：删只写不读的 isEditorReady（ref + 3 处赋值）；④ ImageEditorDialog.vue:86 `DEFAULT_IMAGE_EDITOR_TOOLS` 导入源 `'../index'` → `'../utils/editor-tools'`（边界修正） | 低 | - [x] deletion-history-dialog.test.ts:428-437 源码正则断言全过（两条 CSS 规则保留：.dialog-body/.history-card/.badge/.badge-status/.text-danger-emphasis 均在位）；<br>- [x] deletion-history-card.test.ts + deletion-history-dialog.test.ts（9 例）+ asset-manager 三件套 + asset-targeted-update 共 6 文件 42 例全过；<br>- [x] `pnpm test` 全量 56 套件 / 597 测试全过 + `npx tsc --noEmit` 0 错误 | `docs/project-structure.md`：组件描述更新 | done |
+| RF-006 | P1 | siyuan-block.ts replaceAssetInBlocks 拆分 + 兜底补测 | `src/utils/siyuan-block.ts`、`tests/siyuan-block.test.ts` | ① `replaceAssetInBlocks`（141 行 7 件事）拆为 `replaceSingleBlockRef`（重查→兜底→快照→正文+IAL 替换）+ `syncReEditMeta`（re-edit 元数据维护）+ 尾部 AV 同步/flush，主函数降至 ~40 行；② 补 replace 侧 kramdown 兜底分支测试（remove 侧已有、replace 侧零覆盖）；③ flushTransaction try/catch ×4 收敛为 `flushQuietly()`（末处裸 catch 显式化）；④ 396 行条件冗余核对（removeAssetFromBlockAttrs 空转问题，行为保持前提下消除重复查询）。**隐性契约保持**：146 行 `hasIalOld || (!hasMdOld && !currentMarkdown)` 强制属性清理条件、快照采集条件原样保留 | 中 | - [x] 现有 siyuan-block.test.ts + batch-verify 全过（28 例）；<br>- [x] 新增：replace 侧 kramdown 兜底 3 例（SQL 未命中→getBlockKramdown 采纳→替换 / 兜底也无引用→不更新 / 兜底抛错→告警不中断）；<br>- [x] `pnpm test` 全量 56 套件 / 600 测试全过 + `npx tsc --noEmit` 0 错误 | `docs/project-structure.md`：模块职责描述更新 | done |
+| RF-007 | P2 | deduplicate.ts scanDuplicates 分段拆解 | `src/utils/deduplicate.ts`、`tests/deduplicate.test.ts` | ① exact/similar 分组装配同构块收敛为 `buildDuplicateGroup(mode, items, similarity)`（指纹合并策略 460-467"绝不合并旧字段"契约注释随迁）；② 并查集聚类抽 `clusterBySimilarity(features, minSimilarity)` 纯函数 + 直测（当前只能穿透 scanDuplicates 间接测）；③ union 阶段记忆化相似度 Map，组内平均阶段查表复用（O(n²) 减半，同对同值）；④ 进度节流 `done % 5 === 0 || done === total` ×2→1。**三档中止语义逐档保持**（310-317 全空、389-391 空但保留指纹、510-512 保留 exactGroups 且 similarGroups 置空） | 中 | - [x] 现有 deduplicate.test.ts（指纹复用/中毒/中止/并发度归一化）+ dedup-batch-confirm.test.ts 全过（45 例）；<br>- [x] 新增：clusterBySimilarity 直测 4 例（阈值边界含 1.0、异类孤立、链式传递合并、缓存按 dHash 对去重）；<br>- [x] `pnpm test` 全量 56 套件 / 604 测试全过 + `npx tsc --noEmit` 0 错误 | `docs/project-structure.md`：记录新纯函数 | done |
+| RF-008 | P2 | 组件轻量重复收敛 | `src/components/DeletionHistoryDialog.vue`、`src/components/DeletionHistoryCard.vue`、`src/utils/deletion-logger.ts`、`tests/deletion-history-dialog.test.ts`、`tests/deletion-history-card.test.ts` | ① formatTime ×2（逐字符重复）删除改用 `formatAssetTime`（格式完全一致，删除时间戳恒正无行为差异）；formatSize 一行包装 ×2 同步收敛；② `getItemDocIds` 同型 ×2 + 收集变体 ×2 → 抽 `collectAffectedDocIds(blocks)` 移入 `utils/deletion-logger.ts`（IBlockRef 类型所在）+ 单测；③ F1：ImageEditorDialog `watch(visible)` 125 行拆解——re-edit 元数据解析编排（177-226）机械搬移为 `reedit-data.ts` 的 `resolveReEditMetadata(assetName, blockId)`（依赖均为 utils），拆卸块 ×3 抽本地 `teardownEditorChrome()`，save() payload 构造 ×2 抽 builder。**搬运为机械等价**：自愈迁移必须先于 readOriginalImage 的时序、onReady 回调嵌套原样保留 | 中 | - [x] deletion-history-card/dialog 测试全过（13 例，时间渲染断言兜底）；<br>- [x] collectAffectedDocIds 新增 3 例 + resolveReEditMetadata 新增 4 例（Sidecar 命中不触块属性 / 回退+自愈迁移 / 块 ID 推断 / 全源失败容错）；<br>- [x] `pnpm test` 全量 56 套件 / 611 测试全过 + `npx tsc --noEmit` 0 错误 | `docs/project-structure.md`：记录新函数 | done |
+| RF-009 | 2026-11-15 | 2026-11-15 | `npx vitest run tests/module-boundaries.test.ts`（4 例）；`pnpm test` | pass（全量 56 suites / 611 tests） | 无（RF-010 统一刷新） | 新增 R4（components 禁 import 应用根 main/index——组件须经 utils/plugin-context 获取能力，导入 index 会形成 组件→index→AssetsManager→组件 依赖环）；R1 增补 index 禁令与 .ts 后缀变体；R3 正则放宽 + 清单文档化。**计划修正**：原②"扩展为 utils 全目录通用禁令"不可行——siyuan-db 门面本就是更高层 utils（cleanup-workflow 等 30 个消费方）的合法消费点，一刀切会误伤预期架构，降级为显式清单+文档化（见第 5 节） |
+| RF-010 | 2026-11-15 | 2026-11-15 | `pnpm test`；`pnpm run build` | pass（56 suites / 612 tests；构建成功，package.zip 10 条目集市规范校验通过） | `docs/project-structure.md` | 模块职责与测试索引对齐本轮全部产出；README 双语核对无需改动 |
+| RF-009 | P2 | module-boundaries 规则补强 | `tests/module-boundaries.test.ts` | ① 新增 R4：components 层禁止 import `'../index'` / `'../main'`（杜绝组件→应用根环，RF-005 已修复唯一一处实际违规）；② R1 正则补 `.ts` 显式后缀变体并增补 `'../index'` 禁令；③ R3 清单显式文档化（位于 siyuan-db 依赖闭包内的模块加入清单，更高层模块经门面消费是预期架构）+ 正则放宽为深层相对路径变体。注意：不为 utils→vue 加禁令（confirm.ts/asset-thumbnail.ts 现状合法使用 ref，与上轮 RF-003 决策一致） | 低 | - [x] 新规则自身全绿（当前代码库零违规状态可验证，4 例）；<br>- [x] module-boundaries.test.ts 全部规则全过；<br>- [x] `pnpm test` 全量无回归 | `docs/project-structure.md`：边界约定小节更新 | done |
+| RF-010 | P2 | 刷新仓库文档 | `docs/project-structure.md`、`README.md` | 最后一个获批条目 `done` 后统一刷新：模块清单与职责映射对齐最新结构（新增助手函数/新测试文件）；README 核对（上轮结论为纯功能介绍文档、无开发命令章节，本轮无用户可见能力变化——除 bug 修复需在 CHANGELOG 层面体现，不在 README 范畴） | 低 | - [x] project-structure.md 更新：日期/计数（56 套件 / 612 测试）、8 个模块职责补注本轮新函数（buildAssetPathRegex/makeAssetInChecker/clusterBySimilarity/loadImageWithTimeout/collectAffectedDocIds/resolveReEditMetadata/flushQuietly/cleanup 六助手）、依赖方向约定对齐 R1-R4、测试索引补 api.test.ts 与 8 条覆盖描述更新；<br>- [x] README.md / README.zh_CN.md 核对：纯功能介绍文档，本轮为缺陷修复无新增能力 → 无需改动；<br>- [x] 最终同步检查：`pnpm test` 56 套件 / 612 测试全绿 + `pnpm run build` 产物校验通过（package.zip 10 条目，符合思源集市规范） | 两个文档全部刷新 | done |
 
 优先级说明：
-- `P0`：价值高且风险高——架构健康（循环依赖）与核心数据一致性（零覆盖最长函数），优先执行并强化测试
-- `P1`：中等风险或中等价值——重复消除与职责分层，在 P0 之后执行
-- `P2`：低风险清理与文档刷新，最后执行
+- `P0`：真 bug 修复（数据损坏类：前缀误伤、外链误清理）与最大重复块收敛，优先执行并强化测试
+- `P1`：零覆盖链路补测、死代码清理与结构拆分，在 P0 之后执行
+- `P2`：一致性整理、规则补强与文档刷新，最后执行
 
 状态说明：`pending` / `in_progress` / `done` / `blocked`
 
@@ -56,61 +71,50 @@
 
 | ID | 开始日期 | 结束日期 | 验证命令 | 结果 | 已刷新文档 | 备注 |
 | --- | --- | --- | --- | --- | --- | --- |
-| 基线验证 | 2026-11-08 | 2026-11-08 | `pnpm test` | pass（49 suites / 454 tests） | 无 | 基线全绿 |
-| RF-001 | 2026-11-08 | 2026-11-08 | `npx vitest run`（10 个定向测试文件）；`npx tsc --noEmit`；`pnpm test`；`pnpm run build` | pass（定向 123 tests；全量 49 suites / 456 tests；构建成功） | 无（project-structure.md 待 RF-008 统一刷新） | 新增 `asset-model.ts`（约 380 行纯模型层）；`siyuan-db.ts` 转为门面+高层查询；catalog/block/attribute-view/canvas-asset/asset-list 改线，3 条循环边斩断；`isIgnoredSystemAsset` 收敛为单一实现；tsc 21 个错误全部为存量（与本次改动无关） |
-| RF-002 | 2026-11-08 | 2026-11-08 | `npx vitest run tests/asset-targeted-update.test.ts`（14 例）；组件测试 4 文件 29 例；`pnpm test` | pass（全量 50 suites / 470 tests） | 无（待 RF-008） | 新增 `asset-targeted-update.ts`（189 行纯函数）；AssetsManager.vue 2087→1950 行；**顺带修复 rename 分支 TDZ 缺陷**：原实现中 `updatedItem` 仅在旧名命中分支声明，重命名"列表中不存在的资产"时会触发 ReferenceError，抽离后统一改用分支内条目变量（该路径原本必崩溃、无既有行为可保，属缺陷修复而非行为变更） |
-| RF-003 | 2026-11-08 | 2026-11-08 | `npx vitest run`（asset-selection/asset-thumbnail/document-asset-group-list/doc-group-rows/asset-manager-doc-sort）；`pnpm test` | pass（全量 52 suites / 493 tests） | 无（待 RF-008） | 新增 `asset-thumbnail.ts`（deps 注入工厂，删除 vue 直接依赖顾虑——utils 层已有 confirm.ts 先例）与 `asset-selection.ts`（纯状态机）；两列表组件缩略图块 62 行 ×2 与行点击三态机 ×2 收敛为单一实现；行为差异点（DAGL 勾选框不移动锚点）逐一保持 |
-| RF-004 | 2026-11-08 | 2026-11-08 | `npx vitest run tests/doc-jump.test.ts`（17 例）；dialog/组件测试 5 文件 42 例；`pnpm test` | pass（全量 53 suites / 510 tests） | 无（待 RF-008） | 新增 `doc-jump.ts`（127 行内核：resolveCanvasPath 统一口径 + openBlockRefInTab 单引用跳转 + buildOpenTabOptions 循环多开契约）；AssetsManager 1927 行（-23）、DeduplicateDialog 1615 行（-31）；**两处角落口径统一（更准确的既有 AM 行为）**：① dedup 对 "canvas: 前缀 id 且无 path" 的引用不再误用 root_id 作画布路径；② AM 单文档入口对独立数据库伪引用现在给出明确"虚拟来源"提示而非假成功（对齐 7376859 提交意图） |
-| RF-005 | 2026-11-08 | 2026-11-08 | `npx vitest run tests/attribute-view.test.ts`（21 例）；`pnpm test` | pass（全量 53 suites / 512 tests） | 无（待 RF-008） | 收敛 5 类重复：list+filter ×4→1（listAttributeViewJsonFiles）、read+blobToText ×6→1（readAttributeViewText）、serialize+write 收尾 ×3→1（writeAttributeViewJson）、cellsByView 分组 ×2→1（groupCellsByView）、单元格定位 ×2→1（findViewCellValue）；**未采用计划中的单一 forEachAvJson 迭代器**——5 处循环的失败语义（warn 文案/skip 计数/整体 try 范围）各不相同，强行统一参数表会比重复本身更复杂，改为按助手函数粒度收敛；`extractValueFields` url 字段疑点保持现状（见第 7 节） |
-| RF-006 | 2026-11-08 | 2026-11-08 | `npx vitest run`（catalog 相关 7 文件 51 例）；`pnpm test` | pass（全量 53 suites / 512 tests） | 无（待 RF-008） | 新增 `catalog-resolve.ts`（445 行零 I/O 纯装配层：类型契约 + 流水线 + resolve/inventory/merge）；`asset-catalog.ts` 1010→645 行转为纯编排门面，全量 re-export 保持 100% 接口兼容（AssetsManager.vue 等 14 符号消费方零改动）；扫描契约类型族随装配层下沉，仅类型引用 canvas-asset（运行时零边） |
-| RF-007 | 2026-11-08 | 2026-11-08 | `npx vitest run`（dedup-batch-confirm/deduplicate/image-editor/tui-bridge/plugin-context/plugin-entry）；`pnpm test` | pass（全量 54 suites / 514 tests） | 无（RF-008 统一刷新） | ① DeduplicateDialog `usePlugin` 改从 `plugin-context` 导入，补齐组件层边界规则缺口；② `buildBatchMergeConfirmMessage` 抽入 deduplicate.ts（同 cleanup-workflow 风格）+2 例单测，组件只读结果；③ 删除 image-editor.ts 对 host-isolation 的冗余转发层（零消费方），image-editor.test.ts 的 host-isolation 断言改为直接导入 |
-| RF-008 | 2026-11-08 | 2026-11-08 | 脚本核对文档↔目录对齐；`pnpm test`；`pnpm run build` | pass（54 suites / 514 tests；构建成功） | `docs/project-structure.md`（全面重写：新增模型/装配/分层小节、依赖方向约定、54 套件分类索引、pnpm 命令）；README 双语核对后无需改动 | 用户先前未提交的 docs 删除/`docs/reference/` 新增未触碰 |
-| 遗留-1 | 2026-11-08 | 2026-11-08 | 内核源码核对（assets_test.go URL 列用例）；`npx vitest run tests/attribute-view.test.ts`（25 例，4 红→绿）；`pnpm test` | pass（55 suites / 526 tests） | `docs/refactor-plan.md`、`docs/project-structure.md` | url 字段疑点确认为缺陷并修复：extractValueFields 采集 +url、去重回退还原 +url、skip 计数 +url，与内核"URL 列计引用"规则及删除链路全对齐 |
-| 遗留-2 | 2026-11-08 | 2026-11-08 | `npx vitest run tests/asset-catalog-fetch.test.ts`（8 例新增）；`pnpm test` | pass | `docs/project-structure.md` | fetchCatalogFiles 三级降级链与 fetchCatalogSupportData Sidecar 迁移写路径补齐测试，degraded 标记锁定 |
-| 遗留-3 | 2026-11-08 | 2026-11-08 | `npx tsc --noEmit`（22→0）；`pnpm test`；`pnpm run build` | pass（构建成功） | `docs/project-structure.md`（shims-vue.d.ts 条目、计数 55/526） | 17 处机械类型修复 + 1 个真实缺陷：storage 门面补 deleteToTrash，画布资产回收站删除恢复生效 |
+| 基线验证 | 2026-11-15 | 2026-11-15 | `pnpm test` | pass（55 suites / 526 tests） | 无 | 基线全绿 |
+| RF-001 | 2026-11-15 | 2026-11-15 | `npx vitest run`（asset-markdown/attribute-view/siyuan-block 3 文件，14 红→绿）；`pnpm test`；`npx tsc --noEmit` | pass（全量 55 suites / 543 tests；tsc 0 错误） | 无（RF-010 统一刷新） | 实施中修正方案：外链排除以**负向环视**并入共享匹配器 `buildAssetPathRegex`（替换/计数/限量/删除/AV 替换六路共用），而非逐处修补——replaceAssetInMarkdown、countAssetOccurrences 的外链误改写/误计数随之同步修复；attribute-view 的 replaceAssetInAttributeViews 弃手写正则改用共享匹配器（顺带对齐 markdown 侧 `/` 终止符，PDF 标注母体路径在 AV 中随重命名更新——新测试锁定）；hasAssetIn 保留保守包含语义（检测 ⊇ 计数），改写精度由共享匹配器保证，removeAssetFromBlocks 与 AV mAsset 分支加"改写未生效不落盘"守卫；**顺带发现并修复第 3 个真 bug**：imgRegex/linkRegex 懒惰 `.*?` 跨链接边界回溯，删除资产时会把前方无关图片/链接整段吞掉（`![a](x.png)![b](assets/pic.png)` 全消失，思源导出的相邻图片形态高发），修复为锚文本不可跨 `]`（3 例新测试锁定） |
+| RF-002 | 2026-11-15 | 2026-11-15 | `npx vitest run`（cleanup-workflow/missing-assets 2 文件 23 例）；`pnpm test`；`npx tsc --noEmit` | pass（全量 55 suites / 543 tests；tsc 0 错误） | 无（RF-010 统一刷新） | 新增 6 个共享助手（getDeleteDestination / collectRefSnapshots / deleteAssetWithRefCleanup / buildAffectedDeletionRecord / recordDeletionSafely / deleteOriginalsBatch），快照采集循环 ×2→1、删除序列 ×2→1、记录构造 ×2→1、底图循环 ×2→1、日志包装 ×2→1、目的地判定 ×4→1；文件 782→755 行（重复逻辑净减约 130 行，助手含契约注释）；unified 孤儿资源循环保持纯文件删除独立语义不并入；single 的 isOriginal 死分支三元（本体删除前已 return）随收敛消除 |
+| RF-003 | 2026-11-15 | 2026-11-15 | `npx vitest run`（image-editor/tui-bridge 2 文件 46 例，4 红→绿）；`pnpm test`；`npx tsc --noEmit` | pass（全量 55 suites / 561 tests；tsc 0 错误） | 无（RF-010 统一刷新） | 新增 loadImageWithTimeout 共享骨架（resolved 旗标 + 超时保底 + onload/onerror 收敛为单一实现，超时时长参数化）；新增 computeThumbnailSize / computeTrimTargetSize / extractDataUrlMime 三个纯函数（0.02/10 魔法数决策点获得直测缝隙，mime 提取 ×2→1）；adjustDataUrlResolution / trimAndScaleDataUrl / captureAssetThumbnail 三函数体降级链逻辑保持原语义；captureAssetThumbnail 的 blob URL 回收时点提前到 await 返回后（onload 已持有解码数据，drawImage 不受影响，注释说明）；顺带修复 prepareCanvasExport 注释序号错乱（2→4/3→5） |
+| RF-004 | 2026-11-15 | 2026-11-15 | `npx vitest run`（api/file-system/storage/deduplicate 4 文件，共 +36 例）；`pnpm test`；`npx tsc --noEmit` | pass（全量 56 suites / 597 tests；tsc 0 错误） | 无（RF-010 统一刷新） | api.ts 整文件 mock-only 状态终结：tests/api.test.ts 经 vi.mock('siyuan') 工厂注入可控 fetchSyncPost，request 契约 / getChildBlocks null≠[] / putFile FormData（jsdom 会把 Blob 规范化为 File，按 size 断言）/ 守卫接线全部真实运行；file-system deleteAsset 两条真实路径 + renameAssetFile 四分支（断言适配器方法名为 deleteToTrash 而非 deleteAssetToTrash）；storage detectStorageAdapter 分支实测揭示真实语义——vitest/Node 环境全局 require 存在，HTTP 兜底的条件是"dataDir 解析不出"而非"没有 require"（测试按真实行为断言并注释）；dedup-normalize 三条降级分支（canonicalName 缺失 throw / AV 快照失败降级继续 / AV 替换失败标记失败且不删文件）；审计项"copyAssetToOriginals 死导出"与"批量 onProgress"核实：前者零消费方不补测（待后续删除），后者在批量测试中已有断言（无需新增） |
+| RF-005 | 2026-11-15 | 2026-11-15 | `npx vitest run`（deletion-history-dialog/card + asset-manager 三件套 + asset-targeted-update 6 文件 42 例）；`pnpm test`；`npx tsc --noEmit` | pass（全量 56 suites / 597 tests；tsc 0 错误） | 无（RF-010 统一刷新） | DeletionHistoryDialog 净减 288 行（271 行死 CSS + getBatchAffectedDocIds 15 行 + 2 个未用导入，1611→1323 行）；AssetsManager 删 Sparkles/splitFileName/无消费 re-export（4 行）；ImageEditorDialog 删 isEditorReady（ref+注释+3 处赋值）并把 DEFAULT_IMAGE_EDITOR_TOOLS 导入源 '../index'→'../utils/editor-tools'（唯一一处组件→应用根导入，边界修正）；实施教训：CSS 批量行删除首版因升序执行导致行号漂移损坏文件，已 git 恢复并改为降序（自底向上）+ 边界断言后重跑成功——此教训记录在案供后续行手术参考 |
+| RF-006 | 2026-11-15 | 2026-11-15 | `npx vitest run`（siyuan-block/batch-verify 2 文件 28 例，+3 例 kramdown 兜底）；`pnpm test`；`npx tsc --noEmit` | pass（全量 56 suites / 600 tests；tsc 0 错误） | 无（RF-010 统一刷新） | replaceAssetInBlocks 拆为 replaceSingleBlockRef（单块：重查→kramdown 兜底→快照→正文+IAL 替换）与 syncReEditMetadataAfterReplace（元数据维护），主函数 141→约 45 行，两处隐性契约（!blocks 强制属性清理、快照仅非空记录）随迁并加注释；flushQuietly(label) 收敛 4 处 flushTransaction try/catch（verify 重试处的裸 catch 显式化为告警——仅日志可观察变化）；计划项④"396 行条件冗余"核对结论：removeAssetFromBlocks 的 `hasAssetIn(currentIal) || currentMarkdown` 不能收窄——kramdown 兜底命中时 SQL 行可能缺失（currentIal 为空），收窄会漏改仅存于 IAL 的引用，属真实行为变更，按计划预案保留现状并记录 |
+| RF-007 | 2026-11-15 | 2026-11-15 | `npx vitest run`（deduplicate/dedup-batch-confirm 2 文件 45 例，+4 例聚类直测）；`pnpm test`；`npx tsc --noEmit` | pass（全量 56 suites / 604 tests；tsc 0 错误） | 无（RF-010 统一刷新） | 导出 IImageFeature / clusterBySimilarity / dHashPairKey；并查集聚类成为可直测纯函数（返回聚类 + 成对相似度缓存）；组内平均阶段查缓存复用（同 dHash 对共享缓存键，异同对仅一次感知比对）；buildDuplicateGroup 收敛 exact/similar 装配尾部（exactMatchedAssetNames 标记保留在 exact 调用侧）；createThrottledProgress 收敛 ×2 进度节流；三档中止语义未触碰（中止检查点全部保留在 scanDuplicates 原位）；实施中依据相似度公式（1 - dist/64 按字符计）修正测试阈值假设（4 字符哈希最大 0.9375，改用 8 字符制造 <0.9 距离） |
+| RF-008 | 2026-11-15 | 2026-11-15 | `npx vitest run`（reedit-data/deletion-logger +7 例，组件测试 13 例）；`pnpm test`；`npx tsc --noEmit` | pass（全量 56 suites / 611 tests；tsc 0 错误） | 无（RF-010 统一刷新） | formatTime ×2（逐字符重复的 formatAssetTime 重实现）与 formatSize 一行包装 ×2 收敛为别名引用；collectAffectedDocIds 抽入 deletion-logger（4 处同型/变体 → 单一实现，dialog 的 getItemDocIds 保留 1 行委托壳使 3 个调用点零改动，handleJumpToItemDoc 两段相同提示守卫合并）；resolveReEditMetadata 以 deps 注入式落入 reedit-data（规避 reedit-data→siyuan-block 循环导入——siyuan-block 本就依赖 reedit-data 的序列化函数；编排与告警文案逐字搬移）；teardownEditorChrome 收敛 3 处拆卸块；buildSaveEditedPayload 收敛 save() 双份 payload；ImageEditorDialog 805→772 行 |
 
 ## 5. 决策与确认
 
-- 用户批准的条目：全部批准（RF-001 ~ RF-008），2026-11-08
-- 延后的条目：无
+- 用户批准的条目：全部批准（RF-001 ~ RF-010），2026-11-15
+- 延后的条目：见第 7 节延后/观察项
 - 阻塞条目及原因：无
 - 实施中的计划修正（均有日志记录）：
-  - RF-005 未采用单一 forEachAvJson 迭代器（5 处循环失败语义各异，改为助手函数粒度收敛）
-  - RF-006 3 处分批 ID 核查未强行复用（列/错误语义各异，按计划预案保留）
-  - RF-002 顺带修复 rename 分支 TDZ 缺陷（原路径必崩溃，无既有行为可保）
-  - RF-004 统一两处角落口径（dedup 画布路径解析、AM 单文档入口伪引用提示），对齐更准确的既有行为
+  - RF-009：R3 全目录通用禁令降级为显式清单 + 文档化（门面消费是预期架构，详见执行日志）
+  - RF-001：外链排除改由共享匹配器 `buildAssetPathRegex` 负向环视统一实现（覆盖 replace/count/limited/remove/AV 替换六路），hasAssetIn 保留保守包含语义 + 落盘前"改写未生效"守卫替代检测收窄；顺带修复实施中发现的第 3 个真 bug（imgRegex/linkRegex 跨链接吞并）
 
 ## 6. 文档刷新
 
-- [x] `docs/project-structure.md`：全面重写——按"领域模型/扫描编排/业务工作流/去重/审计回退/块读写/UI 支撑"分层记录全部 40 个 utils 模块与 9 个组件，新增依赖方向约定小节，测试索引更新至 54 套件 / 514 测试，命令统一为 pnpm；脚本核对与实际目录 100% 对齐
-- [x] `README.md` / `README.zh_CN.md`：核对后确认无需改动（纯功能介绍文档，本轮无用户可见能力变化）
-- [x] 最终同步检查：全量测试 54 suites / 514 tests 全绿，`pnpm run build` 产物校验通过
+- [x] `docs/project-structure.md`：日期/测试计数（56 套件 / 612 测试）、8 个模块职责补注本轮新函数、依赖方向约定对齐 R1-R4 边界规则、测试索引新增 api.test.ts 并更新 8 条覆盖描述
+- [x] `README.md` / `README.zh_CN.md`：核对后无需改动（纯功能介绍文档，本轮为缺陷修复，无新增用户可见能力）
+- [x] 最终同步检查：`pnpm test` 56 套件 / 612 测试全绿 + `pnpm run build` 产物校验通过
 
-## 7. 交付成果总结
+## 8. 交付成果总结（2026-11-15 轮，RF-001~010 全部闭环）
 
-1. **RF-001**：新增 `asset-model.ts` 领域模型层，斩断 siyuan-db ⇄ asset-catalog / siyuan-block / attribute-view 三条循环依赖，`isIgnoredSystemAsset` 收敛单一实现；siyuan-db 转为门面，30 个消费方零改动。
-2. **RF-002**：`applyTargetedAssetUpdate`（全仓最长 146 行函数）抽为纯函数 + 14 例表驱动测试，AssetsManager.vue 瘦身至 1927 行；顺带修复 rename 分支 TDZ 崩溃缺陷。
-3. **RF-003**：新增 `asset-thumbnail.ts` 与 `asset-selection.ts`，消除两个列表组件 62 行 ×2 逐行重复；23 例新测试。
-4. **RF-004**：新增 `doc-jump.ts` 跳转内核，收敛三组件共约 250 行重复跳转实现；17 例新测试，统一画布路径解析口径。
-5. **RF-005**：attribute-view.ts 读写样板 5 类重复收敛（×4→1、×6→1、×3→1、×2→1、×2→1），19 例存量测试全过 + 2 例新增。
-6. **RF-006**：新增 `catalog-resolve.ts` 零 I/O 纯装配层，asset-catalog.ts 1010→645 行转纯编排，门面 100% 兼容。
-7. **RF-007**：DeduplicateDialog 边界规则对齐、批量合并确认文案抽纯函数 +2 例、删除 image-editor 冗余转发层。
-8. **RF-008**：`docs/project-structure.md` 全面重写并与实际目录脚本核对对齐；双语 README 核对无需改动。
+1. **RF-001（P0）**：修复 3 个真 bug——① removeAssetFromMarkdown 无终止符守卫（删除 `pic.png` 连带损坏 `pic.png.bak`/`pic.png_thumb.jpg` 引用）；② 外链 URL 误清理链（删除/重命名会把 `https://cdn.example.com/assets/foo.png` 改坏为 `https://cdn.example.com/`，AV url 列同理，垃圾名污染引用明细——上轮遗留 9.4 正式闭环）；③ 实施中新发现：imgRegex/linkRegex 懒惰回溯跨链接吞并无关引用（思源相邻图片导出形态高发）。根治方式：外链上下文负向环视并入共享匹配器 `buildAssetPathRegex`（replace/count/limited/remove/AV 替换六路共用），hasAssetIn 10 处收敛为 `makeAssetInChecker`，"检测 ⊇ 计数、改写不越界、未生效不落盘"三段口径闭合。
+2. **RF-002（P0）**：cleanup-workflow 6 组重复块收敛为 6 个共享助手，重复逻辑净减约 130 行。
+3. **RF-003（P1）**：image-editor 三段异步 Promise 骨架收敛为 `loadImageWithTimeout`，`computeThumbnailSize`/`computeTrimTargetSize`/`extractDataUrlMime` 纯函数化，三个导出函数降级链补测。
+4. **RF-004（P1）**：api.ts（整文件 mock-only 终结）/ file-system 删除重命名真实路径 / storage 探测与门面回退 / dedup-normalize 降级分支，共 +36 例。
+5. **RF-005（P1）**：组件死代码约 300 行清除（含 271 行不可达 CSS）+ 唯一一处组件→应用根导入修正。
+6. **RF-006（P1）**：replaceAssetInBlocks 141→约 45 行（拆出 replaceSingleBlockRef / syncReEditMetadataAfterReplace），flushQuietly 收敛 4 处，replace 侧 kramdown 兜底补测 3 例。
+7. **RF-007（P2）**：`clusterBySimilarity` 并查集聚类可直测 + 相似度记忆化（O(n²) 感知比对减半）+ buildDuplicateGroup 装配收敛。
+8. **RF-008（P2）**：formatTime/collectAffectedDocIds/resolveReEditMetadata/teardownEditorChrome/payload builder 五组组件级重复收敛，ImageEditorDialog 等三组件合计瘦身 83 行。
+9. **RF-009（P2）**：module-boundaries 补强（R4 components 禁应用根、R1 补 index/后缀变体、R3 文档化）；计划修正：R3 全目录通用禁令不可行（门面消费是预期架构）降级为显式清单。
+10. **RF-010（P2）**：project-structure.md 刷新对齐；双语 README 核对无需改动。
 
-净效果：+10 个新模块（全部有独立单测）、54 套件 / 514 测试（基线 49/454）、utils 最大单文件 1060→645 行、三条循环依赖清零；行为契约经 454 存量测试 + 60 新增测试双重锁定。
+净效果：修复 3 个数据损坏类真 bug；测试 55 套件 / 526 → **56 套件 / 612**（+86，其中红转绿锁定 18 例）；删除约 430 行死代码与重复；tsc 全程 0 错误；`pnpm run build` 产物校验通过。
+## 7. 延后/观察项（本轮不实施）
 
-## 8. 遗留事项处理结果（2026-11-08 第二批，全部闭环）
-
-1. **url 字段疑点 → 确认为缺陷并已修复**（4 例红转绿测试锁定）：
-   - 依据内核源码 `kernel/model/assets_test.go` TestGetAttributeViewAssetsLinkDestsFiltersItems：官方将 URL 列 `value.URL.Content` 计入资产引用；插件引用计数口径 `extractAssetsFromAttributeViewJson` 1.3 分支早已解析 url——但快照采集 `extractValueFields` 只看 content/mAsset，去重回退 `restoreAttributeViewAssetCells` 不还原 url，`countRestorableFields` 漏数 url。
-   - 且去重合并经 `replaceAssetInAttributeViews` 文本级替换**确实会改写** url.content，构成"url 被改写却无快照、不可回退"的完整缺口（删除链路同理：removeAsset 清理 url 但 capture 漏采 url-only 单元格）。
-   - 修复：三处对齐（采集 +url 字段、去重回退 +url 还原、skip 计数 +url），url 匹配沿用与引用计数同一 `extractAssetNamesFromMarkdown` 口径，采集语义 ⊇ 引用计数语义。
-2. **Sidecar 迁移写路径零覆盖 → 已补测试**（`tests/asset-catalog-fetch.test.ts` 8 例）：fetchCatalogFiles 三级降级链（local-fs → 内核递归 → dirAvailable=false）、IAL→Sidecar 迁移写（落盘合入/已存在不写/写失败容错）、degraded 标记（属性视图失败/画布失败）。
-3. **tsc 存量告警 → 22→0 清零**：17 处机械修复（unused 导入/死绑定、`*.vue` shims、`in` 收窄替代非 strict 下失效的布尔判别式收窄、SerializedStatCacheV1 投入使用、SettingsHostPlugin 类型化、TProtyleAction 契约类型、orphanOriginals 补 path 可选字段）；**顺带修复 1 个真实运行时缺陷**：storage 门面缺 `deleteToTrash` 方法导致画布资产"移入回收站"从未生效、静默走永久删除——补通用 `deleteToTrash(absolutePath)` 门面方法（适配器不支持时回退永久删除，与原意图一致）。
-
-## 9. 下一步建议
-
-1. （已闭环）fetchCatalogFiles 降级分支与 Sidecar 迁移写路径测试 → `tests/asset-catalog-fetch.test.ts`。
-2. （已闭环）extractValueFields url 字段对齐 → 采集/两套回退/skip 计数全链路一致。
-3. （已闭环）tsc 存量告警清零 → `npx tsc --noEmit` 0 错误。
-4. 后续可选：`removeAssetFromAttributeViews` 对 http 前缀完整 URL 的 `includes` 判定偏宽（会清理形如 `https://cdn.example.com/assets/x.png` 的外链 url），与引用计数口径（extract 不提取带协议前缀的引用）不一致——影响面小，记录待议。
+1. **asset-list.ts "未引用资产"口径漂移**（行为疑点，需产品决策）：`filterAssets('unreferenced')`（:288）放行 `docCount=0` 的原始底图（isOriginal），而两个 cleanup 计算器（:316、:337）都排除底图——用户在未引用列表能看到底图，点"综合清理"却被静默跳过。可能是故意让用户看见底图，也可能是漂移。**不在本轮改动**，仅记录待议。
+2. **悬浮预览状态机 composable**（C5）：AssetsManager（~170 行，show 250ms/hide 桥接 200ms/容器相对定位）与 DeletionHistoryDialog（简化版，120ms/fixed 定位）两套实现。收益中等但时序敏感（音视频桥接延时、切换前 cleanup 顺序），且 DeletionHistoryDialog 侧悬浮预览无测试——建议在为其补挂载测试后单独做一轮。
+3. **doc-jump i18n 选项工厂**（C4）、**localStorage 持久化微模式**（C6）、**AssetMediaPreview 三对小函数**（F5）、**DeletionHistoryDialog filter chips 双写**（F4）、**loadDocTitles 数据访问下沉**（F3）：均为低价值整理项，随后续迭代顺带处理。
+4. **VirtualAssetList / DocumentAssetGroupList 表现层重复**（行模板 ~90 行 + 样式 ~180 行）：核心逻辑已收敛干净，剩余为接线与表现层；若后续做 `AssetRow.vue` 子组件可一并收敛，需注意虚拟行高机制差异，单独立项评估。
+5. **canvas ref id 编解码契约**（`canvas:<path>:<id>` 分散在 canvas-asset/doc-jump 两模块无共享常量）：价值中等，可在下次触碰这两个模块时顺带抽 `makeCanvasRefId/parseCanvasRefId`。
+6. **次要零引用纯函数**（asset-list isImageAsset、asset-markdown escapeRegExp 等）：均有内部调用方，不处理。

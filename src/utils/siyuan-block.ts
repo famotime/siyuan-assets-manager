@@ -4,6 +4,7 @@ import {
   removeAssetFromMarkdown,
   replaceAssetInMarkdown,
   extractAssetNamesFromMarkdown,
+  makeAssetInChecker,
 } from "./asset-markdown";
 import type { IAssetReEditMetadata } from "../types/reedit";
 import { mapWithConcurrency } from "./concurrency";
@@ -77,6 +78,138 @@ export async function queryCurrentAssetBlockReferences(assetName: string): Promi
   return refs;
 }
 
+/** 静默触发内核事务落盘：失败只告警不中断（flush 失败不应影响替换/删除主流程与复核结论） */
+async function flushQuietly(label: string): Promise<void> {
+  try {
+    await flushTransaction();
+  } catch (flushErr) {
+    warn(`[siyuan-block] ${label} flushTransaction 失败:`, flushErr);
+  }
+}
+
+/**
+ * 单块引用替换：重查最新内容 → kramdown 实时兜底 → 快照采集 → 正文与 IAL 替换。
+ * 从 replaceAssetInBlocks 拆出的单块处理单元（两处隐性契约：
+ * 块查不到时强制走属性清理的非常规条件、快照仅在内容非空时记录——原样保留）。
+ */
+async function replaceSingleBlockRef(
+  ref: BlockRef,
+  oldAssetName: string,
+  newAssetName: string,
+  hasAssetIn: (text: string) => boolean,
+  options?: ReplaceAssetOptions,
+): Promise<void> {
+  // 重新获取最新的 markdown 与 ial，防止并发修改导致丢失
+  const blocks = await sql(`SELECT id, markdown, ial FROM blocks WHERE id = '${ref.id}'`);
+  let currentMarkdown = blocks && blocks.length > 0 ? (blocks[0].markdown || "") : "";
+  let currentIal = blocks && blocks.length > 0 ? (blocks[0].ial || "") : "";
+
+  // 关键保底机制：若 SQLite blocks 表中未查到该块，或 markdown 中未包含旧资源名（可能是内核异步索引时延），
+  // 穿透调用内核实时内存 AST 接口 getBlockKramdown 获取真实的最新内容
+  if (!hasAssetIn(currentMarkdown)) {
+    try {
+      const kramdownRes = await getBlockKramdown(ref.id);
+      if (kramdownRes?.kramdown && hasAssetIn(kramdownRes.kramdown)) {
+        currentMarkdown = kramdownRes.kramdown;
+      }
+    } catch (kramErr) {
+      warn(`[siyuan-block] 获取块 ${ref.id} 实时 kramdown 失败:`, kramErr);
+    }
+  }
+
+  if (!(currentMarkdown || currentIal || !blocks || blocks.length === 0)) {
+    return;
+  }
+
+  // 0. 采集替换前的原始快照：逆向回退要区分"合并确实改过的引用"与"本来就在的同名引用"，
+  //    没有快照就只能按名全局反替换，会误伤后者
+  if (options?.captureSnapshots?.markdown && ref.id && currentMarkdown) {
+    options.captureSnapshots.markdown[ref.id] = currentMarkdown;
+  }
+
+  // 1. 替换正文 Markdown 中的引用（兼容普通与 URI 编码路径）
+  if (hasAssetIn(currentMarkdown)) {
+    const newMarkdown = replaceAssetInMarkdown(currentMarkdown, oldAssetName, newAssetName);
+    const updateRes = await updateBlock("markdown", newMarkdown, ref.id);
+    if (updateRes === null) {
+      throw new Error(`[siyuan-block] 替换正文资源失败: updateBlock 返回异常 (块ID: ${ref.id})`);
+    }
+    log(`[siyuan-block] 成功更新块 ${ref.id} 正文中的资源引用: ${oldAssetName} -> ${newAssetName}`);
+  }
+
+  // 2. 检查并替换块属性 IAL 中的引用（如文档题头图 title-img、custom-data-assets 等）。
+  //    块在 SQLite 中查不到时强制进入属性清理（!blocks 兜底条件），防止漏改仅在 IAL 中存在的引用
+  const hasIalOld = hasAssetIn(currentIal);
+  if (hasIalOld || (!hasAssetIn(currentMarkdown) && !currentMarkdown)) {
+    try {
+      const attrs = await getBlockAttrs(ref.id);
+      if (attrs && typeof attrs === 'object') {
+        let attrChanged = false;
+        const updatedAttrs: { [key: string]: string } = {};
+
+        for (const [k, v] of Object.entries(attrs)) {
+          if (typeof v === 'string' && hasAssetIn(v)) {
+            updatedAttrs[k] = replaceAssetInMarkdown(v, oldAssetName, newAssetName);
+            attrChanged = true;
+          }
+        }
+
+        if (attrChanged) {
+          // 采集属性快照（仅记录会被改写的属性）
+          if (options?.captureSnapshots?.attrs && ref.id) {
+            const snapshot: Record<string, string> = {};
+            for (const key of Object.keys(updatedAttrs)) {
+              snapshot[key] = attrs[key];
+            }
+            options.captureSnapshots.attrs[ref.id] = snapshot;
+          }
+
+          const setRes = await setBlockAttrs(ref.id, updatedAttrs);
+          if (setRes === null) {
+            throw new Error(`[siyuan-block] 更新块属性失败: setBlockAttrs 返回异常 (块ID: ${ref.id})`);
+          }
+          log(`[siyuan-block] 成功更新块 ${ref.id} 属性中的资源引用: ${oldAssetName} -> ${newAssetName}`);
+        }
+      }
+    } catch (attrErr) {
+      error(`[siyuan-block] 获取或更新块 ${ref.id} 属性失败:`, attrErr);
+      throw attrErr;
+    }
+  }
+}
+
+/**
+ * 重命名后原子维护受影响块的二次编辑元数据（从 replaceAssetInBlocks 拆出）。
+ * 传入全新元数据时整体写入；否则仅改写 renderedAssetName 匹配旧名的存量元数据。
+ */
+async function syncReEditMetadataAfterReplace(
+  affectedBlockIds: Set<string>,
+  oldAssetName: string,
+  newAssetName: string,
+  options?: ReplaceAssetOptions,
+): Promise<void> {
+  if (affectedBlockIds.size === 0) return;
+
+  if (options?.newReEditMetadata) {
+    for (const bId of affectedBlockIds) {
+      await setImageBlockReEditData(bId, options.newReEditMetadata);
+    }
+  } else if (options?.updateReEditMeta) {
+    for (const bId of affectedBlockIds) {
+      try {
+        const meta = await getImageBlockReEditData(bId);
+        if (meta && (meta.renderedAssetName === oldAssetName || !meta.renderedAssetName)) {
+          meta.renderedAssetName = newAssetName;
+          meta.updatedAt = Date.now();
+          await setImageBlockReEditData(bId, meta);
+        }
+      } catch (attrErr) {
+        warn(`[siyuan-block] 重命名更新块 ${bId} 二次编辑属性失败:`, attrErr);
+      }
+    }
+  }
+}
+
 /**
  * 替换给定 Block 集合中的资源引用，并原子同步维护二次编辑元数据与块属性（如封面图 title-img）
  * @param references 涉及该资源的所有 Block 引用信息
@@ -91,95 +224,13 @@ export async function replaceAssetInBlocks(
   options?: ReplaceAssetOptions
 ): Promise<void> {
   const affectedBlockIds = new Set<string>();
-  const encodedOld = encodeURIComponent(oldAssetName);
+  const hasAssetIn = makeAssetInChecker(oldAssetName);
 
   for (const ref of references) {
     if (ref.id) {
       affectedBlockIds.add(ref.id);
     }
-    // 重新获取最新的 markdown 与 ial，防止并发修改导致丢失
-    const blocks = await sql(`SELECT id, markdown, ial FROM blocks WHERE id = '${ref.id}'`);
-    let currentMarkdown = blocks && blocks.length > 0 ? (blocks[0].markdown || "") : "";
-    let currentIal = blocks && blocks.length > 0 ? (blocks[0].ial || "") : "";
-
-    // 关键保底机制：若 SQLite blocks 表中未查到该块，或 markdown 中未包含旧资源名（可能是内核异步索引时延），
-    // 穿透调用内核实时内存 AST 接口 getBlockKramdown 获取真实的最新内容
-    const hasMdOldInSql = currentMarkdown.includes(`assets/${oldAssetName}`) ||
-                         (encodedOld !== oldAssetName && currentMarkdown.includes(`assets/${encodedOld}`));
-    if (!hasMdOldInSql) {
-      try {
-        const kramdownRes = await getBlockKramdown(ref.id);
-        if (kramdownRes?.kramdown) {
-          const hasInKramdown = kramdownRes.kramdown.includes(`assets/${oldAssetName}`) ||
-                                (encodedOld !== oldAssetName && kramdownRes.kramdown.includes(`assets/${encodedOld}`));
-          if (hasInKramdown) {
-            currentMarkdown = kramdownRes.kramdown;
-          }
-        }
-      } catch (kramErr) {
-        warn(`[siyuan-block] 获取块 ${ref.id} 实时 kramdown 失败:`, kramErr);
-      }
-    }
-
-    if (currentMarkdown || currentIal || !blocks || blocks.length === 0) {
-      // 0. 采集替换前的原始快照：逆向回退要区分"合并确实改过的引用"与"本来就在的同名引用"，
-      //    没有快照就只能按名全局反替换，会误伤后者
-      if (options?.captureSnapshots?.markdown && ref.id && currentMarkdown) {
-        options.captureSnapshots.markdown[ref.id] = currentMarkdown;
-      }
-
-      // 1. 替换正文 Markdown 中的引用（兼容普通与 URI 编码路径）
-      const hasMdOld = currentMarkdown.includes(`assets/${oldAssetName}`) ||
-                       (encodedOld !== oldAssetName && currentMarkdown.includes(`assets/${encodedOld}`));
-      if (hasMdOld) {
-        const newMarkdown = replaceAssetInMarkdown(currentMarkdown, oldAssetName, newAssetName);
-        const updateRes = await updateBlock("markdown", newMarkdown, ref.id);
-        if (updateRes === null) {
-          throw new Error(`[siyuan-block] 替换正文资源失败: updateBlock 返回异常 (块ID: ${ref.id})`);
-        }
-        log(`[siyuan-block] 成功更新块 ${ref.id} 正文中的资源引用: ${oldAssetName} -> ${newAssetName}`);
-      }
-
-      // 2. 检查并替换块属性 IAL 中的引用（如文档题头图 title-img、custom-data-assets 等）
-      const hasIalOld = currentIal.includes(`assets/${oldAssetName}`) ||
-                        (encodedOld !== oldAssetName && currentIal.includes(`assets/${encodedOld}`));
-      if (hasIalOld || (!hasMdOld && !currentMarkdown)) {
-        try {
-          const attrs = await getBlockAttrs(ref.id);
-          if (attrs && typeof attrs === 'object') {
-            let attrChanged = false;
-            const updatedAttrs: { [key: string]: string } = {};
-
-            for (const [k, v] of Object.entries(attrs)) {
-              if (typeof v === 'string' && (v.includes(`assets/${oldAssetName}`) || (encodedOld !== oldAssetName && v.includes(`assets/${encodedOld}`)))) {
-                updatedAttrs[k] = replaceAssetInMarkdown(v, oldAssetName, newAssetName);
-                attrChanged = true;
-              }
-            }
-
-            if (attrChanged) {
-              // 采集属性快照（仅记录会被改写的属性）
-              if (options?.captureSnapshots?.attrs && ref.id) {
-                const snapshot: Record<string, string> = {};
-                for (const key of Object.keys(updatedAttrs)) {
-                  snapshot[key] = attrs[key];
-                }
-                options.captureSnapshots.attrs[ref.id] = snapshot;
-              }
-
-              const setRes = await setBlockAttrs(ref.id, updatedAttrs);
-              if (setRes === null) {
-                throw new Error(`[siyuan-block] 更新块属性失败: setBlockAttrs 返回异常 (块ID: ${ref.id})`);
-              }
-              log(`[siyuan-block] 成功更新块 ${ref.id} 属性中的资源引用: ${oldAssetName} -> ${newAssetName}`);
-            }
-          }
-        } catch (attrErr) {
-          error(`[siyuan-block] 获取或更新块 ${ref.id} 属性失败:`, attrErr);
-          throw attrErr;
-        }
-      }
-    }
+    await replaceSingleBlockRef(ref, oldAssetName, newAssetName, hasAssetIn, options);
   }
 
   if (options?.additionalBlockIds) {
@@ -189,26 +240,7 @@ export async function replaceAssetInBlocks(
   }
 
   // 原子维护二次编辑元数据
-  if (affectedBlockIds.size > 0) {
-    if (options?.newReEditMetadata) {
-      for (const bId of affectedBlockIds) {
-        await setImageBlockReEditData(bId, options.newReEditMetadata);
-      }
-    } else if (options?.updateReEditMeta) {
-      for (const bId of affectedBlockIds) {
-        try {
-          const meta = await getImageBlockReEditData(bId);
-          if (meta && (meta.renderedAssetName === oldAssetName || !meta.renderedAssetName)) {
-            meta.renderedAssetName = newAssetName;
-            meta.updatedAt = Date.now();
-            await setImageBlockReEditData(bId, meta);
-          }
-        } catch (attrErr) {
-          warn(`[siyuan-block] 重命名更新块 ${bId} 二次编辑属性失败:`, attrErr);
-        }
-      }
-    }
-  }
+  await syncReEditMetadataAfterReplace(affectedBlockIds, oldAssetName, newAssetName, options);
 
   // 同步原子更新属性视图 (Attribute View) 中的资源引用
   try {
@@ -219,11 +251,7 @@ export async function replaceAssetInBlocks(
   }
 
   // 主动触发思源内核将待落盘内存事务与 SQLite 异步队列同步写入数据库
-  try {
-    await flushTransaction();
-  } catch (flushErr) {
-    warn(`[siyuan-block] replaceAssetInBlocks flushTransaction 失败:`, flushErr);
-  }
+  await flushQuietly('replaceAssetInBlocks');
 }
 
 /** 块 ID 存在性核查的单批数量（与 asset-catalog 的存在性核查保持一致，ID 均为内核安全字符集） */
@@ -277,9 +305,7 @@ export async function captureAssetAttrSnapshots(
   assetName: string
 ): Promise<Record<string, Record<string, string>>> {
   const snapshots: Record<string, Record<string, string>> = {};
-  const encodedName = encodeURIComponent(assetName);
-  const hasAssetIn = (text: string) =>
-    text.includes(`assets/${assetName}`) || (encodedName !== assetName && text.includes(`assets/${encodedName}`));
+  const hasAssetIn = makeAssetInChecker(assetName);
 
   for (const ref of references || []) {
     if (!ref?.id || isPseudoReference(ref)) continue;
@@ -313,9 +339,7 @@ async function removeAssetFromBlockAttrs(blockId: string, assetName: string): Pr
     const attrs = await getBlockAttrs(blockId);
     if (!attrs || typeof attrs !== 'object') return;
 
-    const encodedName = encodeURIComponent(assetName);
-    const hasAssetIn = (text: string) =>
-      text.includes(`assets/${assetName}`) || (encodedName !== assetName && text.includes(`assets/${encodedName}`));
+    const hasAssetIn = makeAssetInChecker(assetName);
 
     const updatedAttrs: { [key: string]: string } = {};
     for (const [k, v] of Object.entries(attrs)) {
@@ -348,9 +372,7 @@ export async function removeAssetFromBlocks(
   references: BlockRef[],
   assetName: string
 ): Promise<void> {
-  const encodedName = encodeURIComponent(assetName);
-  const hasAssetIn = (text: string) =>
-    text.includes(`assets/${assetName}`) || (encodedName !== assetName && text.includes(`assets/${encodedName}`));
+  const hasAssetIn = makeAssetInChecker(assetName);
 
   for (const ref of references) {
     // 伪引用（画布 / 独立数据库）不在 blocks 表中，按块清理必然空转，直接跳过
@@ -383,11 +405,14 @@ export async function removeAssetFromBlocks(
         }
       } catch (e) {}
 
-      // 清理前后的空格，若为空白块则直接删除
-      if (newMarkdown.trim() === "") {
-        await deleteBlock(ref.id);
-      } else {
-        await updateBlock("markdown", newMarkdown, ref.id);
+      // 检测命中但改写未生效（如仅外链 URL 中段命中）：内容无变化，不产生空写
+      if (newMarkdown !== currentMarkdown) {
+        // 清理前后的空格，若为空白块则直接删除
+        if (newMarkdown.trim() === "") {
+          await deleteBlock(ref.id);
+        } else {
+          await updateBlock("markdown", newMarkdown, ref.id);
+        }
       }
     }
 
@@ -406,11 +431,7 @@ export async function removeAssetFromBlocks(
   }
 
   // 主动触发思源内核同步落库
-  try {
-    await flushTransaction();
-  } catch (flushErr) {
-    warn(`[siyuan-block] removeAssetFromBlocks flushTransaction 失败:`, flushErr);
-  }
+  await flushQuietly('removeAssetFromBlocks');
 }
 
 /**
@@ -424,11 +445,7 @@ export async function verifyAssetZeroReferences(
   if (!assetName) return { isClean: true, remainingBlocks: [] };
 
   // 1. 主动触发思源内核事务落库，刷新 SQLite blocks 表
-  try {
-    await flushTransaction();
-  } catch (flushErr) {
-    warn(`[siyuan-block] verifyAssetZeroReferences 触发 flushTransaction 失败:`, flushErr);
-  }
+  await flushQuietly('verifyAssetZeroReferences 触发');
 
   // 2. 首次实时查库
   let remainingBlocks = await queryCurrentAssetBlockReferences(assetName);
@@ -437,9 +454,7 @@ export async function verifyAssetZeroReferences(
   if (remainingBlocks.length > 0) {
     for (let retry = 0; retry < 3 && remainingBlocks.length > 0; retry++) {
       await new Promise((resolve) => setTimeout(resolve, 150));
-      try {
-        await flushTransaction();
-      } catch {}
+      await flushQuietly('verifyAssetZeroReferences 重试');
       remainingBlocks = await queryCurrentAssetBlockReferences(assetName);
     }
   }
@@ -447,7 +462,7 @@ export async function verifyAssetZeroReferences(
   // 4. 若重试后依然查到残留块，启动深度真相核查 (Deep Truth Check)：穿透向内存 AST 树核验
   if (remainingBlocks.length > 0) {
     const realRemainingBlocks: BlockRef[] = [];
-    const encodedOld = encodeURIComponent(assetName);
+    const hasAssetIn = makeAssetInChecker(assetName);
 
     for (const block of remainingBlocks) {
       let isRealReference = false;
@@ -455,21 +470,14 @@ export async function verifyAssetZeroReferences(
         // 直接获取内核内存 AST 树上的实时最新 Kramdown
         const kramdownRes = await getBlockKramdown(block.id);
         const currentKramdown = kramdownRes?.kramdown || '';
-        if (
-          currentKramdown.includes(`assets/${assetName}`) ||
-          (encodedOld !== assetName && currentKramdown.includes(`assets/${encodedOld}`))
-        ) {
+        if (hasAssetIn(currentKramdown)) {
           isRealReference = true;
         } else {
           // 检查当前块属性 attrs
           const attrs = await getBlockAttrs(block.id);
           if (attrs && typeof attrs === 'object') {
             for (const v of Object.values(attrs)) {
-              if (
-                typeof v === 'string' &&
-                (v.includes(`assets/${assetName}`) ||
-                  (encodedOld !== assetName && v.includes(`assets/${encodedOld}`)))
-              ) {
+              if (typeof v === 'string' && hasAssetIn(v)) {
                 isRealReference = true;
                 break;
               }

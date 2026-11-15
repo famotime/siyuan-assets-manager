@@ -257,6 +257,74 @@ describe('attribute-view helper module', () => {
       expect(writtenText).toContain('assets/new_name.png');
       expect(writtenText).not.toContain('assets/old_name.png');
     });
+
+    // RF-001：外链 URL 中段的 `assets/...` 不是本地引用，重命名不得改写（对齐引用计数口径）
+    it('does not rewrite an external URL stored in url.content', async () => {
+      const initialJson = JSON.stringify({
+        id: 'av-ext-db',
+        keyValues: [
+          {
+            key: { id: 'key-link', name: '链接', type: 'url' },
+            values: [
+              {
+                blockID: 'row-1',
+                content: '本地说明文字',
+                url: { content: 'https://cdn.example.com/assets/old_name.png' },
+              },
+            ],
+          },
+        ],
+      });
+
+      vi.spyOn(defaultStorage, 'list').mockResolvedValue([
+        { name: 'av-ext-db.json', isDir: false, size: 100, updated: 100 },
+      ]);
+      vi.spyOn(defaultStorage, 'read').mockResolvedValue(
+        new Blob([initialJson], { type: 'application/json' })
+      );
+      const writeSpy = vi.spyOn(defaultStorage, 'write').mockResolvedValue(undefined);
+
+      const count = await replaceAssetInAttributeViews('old_name.png', 'new_name.png');
+      expect(count).toBe(0);
+      expect(writeSpy).not.toHaveBeenCalled();
+    });
+
+    // RF-001：与 markdown 侧 replaceAssetInMarkdown 对齐——PDF 标注引用的母体路径随重命名更新、标注 id 保留
+    it('rewrites the PDF annotation mother path in url.content keeping the annotation id', async () => {
+      const initialJson = JSON.stringify({
+        id: 'av-annot-db',
+        keyValues: [
+          {
+            key: { id: 'key-link', name: '链接', type: 'url' },
+            values: [
+              {
+                blockID: 'row-1',
+                content: '标注说明',
+                url: { content: 'assets/doc.pdf/20260101120000-abcdefg?box=x' },
+              },
+            ],
+          },
+        ],
+      });
+
+      vi.spyOn(defaultStorage, 'list').mockResolvedValue([
+        { name: 'av-annot-db.json', isDir: false, size: 100, updated: 100 },
+      ]);
+      vi.spyOn(defaultStorage, 'read').mockResolvedValue(
+        new Blob([initialJson], { type: 'application/json' })
+      );
+      const writeSpy = vi.spyOn(defaultStorage, 'write').mockResolvedValue(undefined);
+
+      const count = await replaceAssetInAttributeViews('doc.pdf', 'renamed.pdf');
+      expect(count).toBe(1);
+      expect(writeSpy).toHaveBeenCalledTimes(1);
+
+      const writtenText = await blobToText(writeSpy.mock.calls[0][1]);
+      const parsed = JSON.parse(writtenText);
+      expect(parsed.keyValues[0].values[0].url.content).toBe(
+        'assets/renamed.pdf/20260101120000-abcdefg?box=x',
+      );
+    });
   });
 
   describe('attribute view cell snapshot & precise rollback', () => {
@@ -433,6 +501,69 @@ describe('attribute-view helper module', () => {
       });
       vi.spyOn(defaultStorage, 'list').mockResolvedValue([
         { name: 'av-del-db.json', isDir: false, size: 100, updated: 100 },
+      ]);
+      vi.spyOn(defaultStorage, 'read').mockResolvedValue(
+        new Blob([initialJson], { type: 'application/json' })
+      );
+      const writeSpy = vi.spyOn(defaultStorage, 'write').mockResolvedValue(undefined);
+
+      const count = await removeAssetFromAttributeViews('old_name.png');
+      expect(count).toBe(0);
+      expect(writeSpy).not.toHaveBeenCalled();
+    });
+
+    // RF-001：外链 URL 中段的 `assets/...` 不是本地引用——删除资源不得改坏外链，也不得产生假写入
+    it('keeps external URLs in content/url cells untouched and skips writing', async () => {
+      const initialJson = JSON.stringify({
+        id: 'av-del-ext-db',
+        keyValues: [
+          {
+            key: { id: 'key-cover', name: '封面', type: 'url' },
+            values: [
+              {
+                blockID: 'row-1',
+                content: '见 https://cdn.example.com/assets/old_name.png 说明',
+                url: { content: 'https://cdn.example.com/assets/old_name.png' },
+              },
+            ],
+          },
+        ],
+      });
+
+      vi.spyOn(defaultStorage, 'list').mockResolvedValue([
+        { name: 'av-del-ext-db.json', isDir: false, size: 100, updated: 100 },
+      ]);
+      vi.spyOn(defaultStorage, 'read').mockResolvedValue(
+        new Blob([initialJson], { type: 'application/json' })
+      );
+      const writeSpy = vi.spyOn(defaultStorage, 'write').mockResolvedValue(undefined);
+
+      const count = await removeAssetFromAttributeViews('old_name.png');
+      expect(count).toBe(0);
+      expect(writeSpy).not.toHaveBeenCalled();
+    });
+
+    // RF-001：外链 mAsset 项内容不被改坏、不产生假写入；本地 mAsset 项仍被移除（前一个用例锁定）
+    it('keeps an external-URL mAsset item unchanged without writing the file', async () => {
+      const initialJson = JSON.stringify({
+        id: 'av-del-ext-asset-db',
+        keyValues: [
+          {
+            key: { id: 'key-cover', name: '封面', type: 'mAsset' },
+            values: [
+              {
+                blockID: 'row-1',
+                mAsset: [
+                  { type: 'fileAsset', name: 'old_name.png', content: 'https://cdn.example.com/assets/old_name.png' },
+                ],
+              },
+            ],
+          },
+        ],
+      });
+
+      vi.spyOn(defaultStorage, 'list').mockResolvedValue([
+        { name: 'av-del-ext-asset-db.json', isDir: false, size: 100, updated: 100 },
       ]);
       vi.spyOn(defaultStorage, 'read').mockResolvedValue(
         new Blob([initialJson], { type: 'application/json' })

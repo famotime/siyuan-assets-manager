@@ -41,9 +41,12 @@ import {
   saveDeduplicateCache,
   loadDeduplicateCache,
   clearDeduplicateCache,
+  clusterBySimilarity,
+  dHashPairKey,
   DEDUP_CACHE_VERSION,
   type IDuplicateGroup,
   type IDuplicateItem,
+  type IImageFeature,
 } from '../src/utils/deduplicate';
 import { createEmptyFingerprintStore } from '../src/utils/dedup-fingerprint-store';
 import * as pluginContext from '../src/utils/plugin-context';
@@ -737,6 +740,121 @@ describe('deduplicate utils', () => {
       expect(progressCallback).toHaveBeenCalledTimes(2);
       expect(g1.isProcessed).toBe(true);
       expect(g2.isProcessed).toBe(true);
+    });
+
+    // RF-004：归一化降级分支补测
+    it('rejects when the canonical asset name is missing', async () => {
+      const group: IDuplicateGroup = {
+        id: 'exact_no_canonical',
+        mode: 'exact',
+        similarity: 1.0,
+        canonicalAssetName: '',
+        items: [{ asset: makeAsset('a.png', 1000, 0), score: 100, isCanonical: true }],
+        redundantCount: 0,
+        redundantSize: 0,
+      };
+
+      await expect(normalizeDuplicateGroup(group)).rejects.toThrow();
+    });
+
+    it('continues normalization when AV cell snapshot capture fails (falls back to by-name replacement)', async () => {
+      const redundant = makeAsset('copy.png', 4000, 0);
+      const group: IDuplicateGroup = {
+        id: 'exact_av_fail',
+        mode: 'exact',
+        similarity: 1.0,
+        canonicalAssetName: 'main.png',
+        items: [
+          { asset: makeAsset('main.png', 4000, 0), score: 100, isCanonical: true },
+          { asset: redundant, score: 50, isCanonical: false },
+        ],
+        redundantCount: 1,
+        redundantSize: 4000,
+      };
+      captureAttributeViewAssetCellsMock.mockRejectedValueOnce(new Error('av scan failed'));
+
+      const stats = await normalizeDuplicateGroup(group);
+
+      // 快照失败只降级告警，不阻断合并：文件删除与批次记录照常完成
+      expect(captureAttributeViewAssetCellsMock).toHaveBeenCalledWith(['copy.png']);
+      expect(deleteAssetMock).toHaveBeenCalledWith('copy.png');
+      expect(stats.deletedFilesCount).toBe(1);
+      expect(stats.failedItemsCount).toBe(0);
+      expect(group.isProcessed).toBe(true);
+    });
+
+    it('marks the item as failed without deleting the file when AV replacement throws', async () => {
+      const group: IDuplicateGroup = {
+        id: 'exact_av_replace_fail',
+        mode: 'exact',
+        similarity: 1.0,
+        canonicalAssetName: 'main.png',
+        items: [
+          { asset: makeAsset('main.png', 4000, 0), score: 100, isCanonical: true },
+          { asset: makeAsset('copy.png', 4000, 0), score: 50, isCanonical: false },
+        ],
+        redundantCount: 1,
+        redundantSize: 4000,
+      };
+      replaceAssetInAttributeViewsMock.mockRejectedValueOnce(new Error('av replace failed'));
+
+      const stats = await normalizeDuplicateGroup(group);
+
+      // AV 替换失败 → 该条目按失败处理：物理文件保留（引用可能已被部分改写，留待用户处理）
+      expect(deleteAssetMock).not.toHaveBeenCalled();
+      expect(stats.deletedFilesCount).toBe(0);
+      expect(stats.failedItemsCount).toBe(1);
+      expect(group.isProcessed).toBe(false);
+    });
+  });
+
+  describe('clusterBySimilarity', () => {
+    const feat = (name: string, dHash: string, width = 100, height = 80): IImageFeature => ({
+      asset: makeAsset(name, 1000),
+      dHash,
+      width,
+      height,
+      score: 100,
+    });
+
+    it('clusters features whose similarity meets the threshold (boundary inclusive)', () => {
+      const a = feat('a.png', 'abcd');
+      const b = feat('b.png', 'abcd');
+      const { clusters, pairSimilarity } = clusterBySimilarity([a, b], 1.0);
+      expect(clusters).toHaveLength(1);
+      expect(clusters[0]).toHaveLength(2);
+      expect(pairSimilarity.get(dHashPairKey('abcd', 'abcd'))).toBe(1);
+    });
+
+    it('keeps dissimilar features as singleton clusters', () => {
+      // 汉明距离按字符计：8 字符全异 → dist 8 → 相似度 0.875 < 0.9
+      const a = feat('a.png', 'aaaaaaaa');
+      const b = feat('b.png', 'ffffffff');
+      const { clusters } = clusterBySimilarity([a, b], 0.9);
+      expect(clusters).toHaveLength(2);
+      expect(clusters[0]).toHaveLength(1);
+      expect(clusters[1]).toHaveLength(1);
+    });
+
+    it('merges chains transitively into one cluster', () => {
+      const a = feat('a.png', 'abcd');
+      const b = feat('b.png', 'abcd');
+      const c = feat('c.png', 'abcd');
+      const { clusters } = clusterBySimilarity([a, b, c], 0.9);
+      expect(clusters).toHaveLength(1);
+      expect(clusters[0]).toHaveLength(3);
+    });
+
+    it('records pair similarities keyed by dHash pair (identical hashes share one cache entry)', () => {
+      const a = feat('a.png', 'abcd');
+      const b = feat('b.png', 'abcd');
+      const c = feat('c.png', 'ffff');
+      const { pairSimilarity } = clusterBySimilarity([a, b, c], 0.9);
+      // 缓存键是 dHash 对：a/b 的 dHash 相同 → (a,c) 与 (b,c) 共享同一键
+      expect(pairSimilarity.size).toBe(2);
+      expect(pairSimilarity.get(dHashPairKey('abcd', 'abcd'))).toBe(1);
+      expect(pairSimilarity.get(dHashPairKey('abcd', 'ffff'))).toBeDefined();
+      expect(pairSimilarity.get(dHashPairKey('ffff', 'abcd'))).toBeDefined();
     });
   });
 

@@ -77,6 +77,35 @@ describe('siyuan block asset updates', () => {
     )
   })
 
+  // RF-006：replace 侧 kramdown 实时兜底（此前仅 remove 侧有测试，replace 侧零覆盖）
+  it('falls back to live kramdown on replace when SQLite markdown lacks the asset', async () => {
+    sqlMock.mockResolvedValue([{ markdown: '与资源无关的正文', ial: '' }])
+    getBlockKramdownMock.mockResolvedValue({ kramdown: '![img](assets/old.png)' } as any)
+
+    await replaceAssetInBlocks([ref('block-1')], 'old.png', 'new.png')
+
+    expect(getBlockKramdownMock).toHaveBeenCalledWith('block-1')
+    expect(updateBlockMock).toHaveBeenCalledWith('markdown', '![img](assets/new.png)', 'block-1')
+  })
+
+  it('does not update the block when neither SQLite nor live kramdown contains the asset', async () => {
+    sqlMock.mockResolvedValue([{ markdown: '与资源无关的正文', ial: '' }])
+    getBlockKramdownMock.mockResolvedValue({ kramdown: '其他无关内容' } as any)
+
+    await replaceAssetInBlocks([ref('block-1')], 'old.png', 'new.png')
+
+    expect(getBlockKramdownMock).toHaveBeenCalledWith('block-1')
+    expect(updateBlockMock).not.toHaveBeenCalled()
+  })
+
+  it('warns and continues without update when live kramdown fetch throws on replace', async () => {
+    sqlMock.mockResolvedValue([{ markdown: '与资源无关的正文', ial: '' }])
+    getBlockKramdownMock.mockRejectedValue(new Error('kramdown unavailable'))
+
+    await expect(replaceAssetInBlocks([ref('block-1')], 'old.png', 'new.png')).resolves.toBeUndefined()
+    expect(updateBlockMock).not.toHaveBeenCalled()
+  })
+
   it('atomically updates re-edit metadata renderedAssetName when updateReEditMeta option is set', async () => {
     sqlMock.mockResolvedValue([
       { markdown: '![img](assets/old.png)' },
@@ -229,6 +258,19 @@ describe('siyuan block asset updates', () => {
 
     expect(getBlockKramdownMock).toHaveBeenCalledWith('block-1')
     expect(deleteBlockMock).toHaveBeenCalledWith('block-1')
+  })
+
+  // RF-001：仅含外链 URL 的块不是本地引用——不产生空写，更不能改坏外链
+  it('leaves a block referencing only an external URL untouched', async () => {
+    const externalOnly = '![x](https://cdn.example.com/assets/old.png) 参考 https://cdn.example.com/assets/old.png'
+    sqlMock.mockResolvedValue([{ markdown: externalOnly }])
+    getBlockAttrsMock.mockResolvedValue({})
+
+    await removeAssetFromBlocks([ref('block-1')], 'old.png')
+
+    expect(updateBlockMock).not.toHaveBeenCalled()
+    expect(deleteBlockMock).not.toHaveBeenCalled()
+    expect(setBlockAttrsMock).not.toHaveBeenCalled()
   })
 
   it('skips pseudo references (canvas / standalone database) instead of querying blocks', async () => {

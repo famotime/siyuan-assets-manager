@@ -41,6 +41,64 @@ export interface ImageSize {
   height: number
 }
 
+interface LoadImageOptions {
+  /** 缩略图场景需要跨域匿名读取 */
+  crossOrigin?: boolean
+  /** 超时告警文案（不传则静默降级） */
+  timeoutWarn?: string
+}
+
+/**
+ * 加载图片并带超时保底：onload 解析 img 元素，onerror / 超时解析 null。
+ * 收敛 adjustDataUrlResolution / trimAndScaleDataUrl / captureAssetThumbnail 三段
+ * "resolved 旗标 + setTimeout 保底 + img.onload/onerror" 的重复 Promise 骨架；
+ * 超时时长按调用方语义参数化（2000 / 3000 / 1500ms）。
+ */
+function loadImageWithTimeout(
+  src: string,
+  timeoutMs: number,
+  options?: LoadImageOptions,
+): Promise<HTMLImageElement | null> {
+  return new Promise((resolve) => {
+    let resolved = false
+    const finish = (img: HTMLImageElement | null) => {
+      if (!resolved) {
+        resolved = true
+        resolve(img)
+      }
+    }
+
+    const timer = setTimeout(() => {
+      if (options?.timeoutWarn) {
+        warn(options.timeoutWarn)
+      }
+      finish(null)
+    }, timeoutMs)
+
+    const img = new Image()
+    if (options?.crossOrigin) {
+      img.crossOrigin = 'anonymous'
+    }
+    img.onload = () => {
+      clearTimeout(timer)
+      finish(img)
+    }
+    img.onerror = () => {
+      clearTimeout(timer)
+      finish(null)
+    }
+    img.src = src
+  })
+}
+
+/**
+ * 提取 data URL 的 mime 类型（无匹配时默认 image/png）。
+ */
+export function extractDataUrlMime(dataUrl: string): string {
+  const mimeMatch = dataUrl.match(/^data:(image\/[a-zA-Z+-]+);/)
+  return mimeMatch ? mimeMatch[1] : 'image/png'
+}
+
 export function calculateTargetResolution(
   exportSize: ImageSize,
   originalSize: ImageSize,
@@ -100,59 +158,38 @@ export async function adjustDataUrlResolution(
     return dataUrl
   }
 
-  return new Promise((resolve) => {
-    let resolved = false
-    const done = (result: string) => {
-      if (!resolved) {
-        resolved = true
-        resolve(result)
-      }
-    }
-
-    // 设置 2 秒保底超时，防止 HTMLImageElement onload 卡住阻断保存
-    const timer = setTimeout(() => {
-      warn("adjustDataUrlResolution timed out, fallback to raw dataUrl")
-      done(dataUrl)
-    }, 2000)
-
-    const img = new Image()
-    img.onload = () => {
-      clearTimeout(timer)
-      try {
-        const exportSize = { width: img.width, height: img.height }
-        const targetSize = calculateTargetResolution(exportSize, originalSize, currentImageSize)
-
-        if (targetSize.width === exportSize.width && targetSize.height === exportSize.height) {
-          done(dataUrl)
-          return
-        }
-
-        const canvas = document.createElement('canvas')
-        canvas.width = targetSize.width
-        canvas.height = targetSize.height
-        const ctx = canvas.getContext('2d')
-        if (!ctx) {
-          done(dataUrl)
-          return
-        }
-        ctx.imageSmoothingEnabled = true
-        ctx.imageSmoothingQuality = 'high'
-        ctx.drawImage(img, 0, 0, targetSize.width, targetSize.height)
-
-        const mimeMatch = dataUrl.match(/^data:(image\/[a-zA-Z+-]+);/)
-        const mimeType = mimeMatch ? mimeMatch[1] : 'image/png'
-        const resDataUrl = canvas.toDataURL(mimeType, 0.92)
-        done(resDataUrl)
-      } catch (e) {
-        done(dataUrl)
-      }
-    }
-    img.onerror = () => {
-      clearTimeout(timer)
-      done(dataUrl)
-    }
-    img.src = dataUrl
+  // 2 秒保底超时，防止 HTMLImageElement onload 卡住阻断保存
+  const img = await loadImageWithTimeout(dataUrl, 2000, {
+    timeoutWarn: 'adjustDataUrlResolution timed out, fallback to raw dataUrl',
   })
+  if (!img) {
+    return dataUrl
+  }
+
+  try {
+    const exportSize = { width: img.width, height: img.height }
+    const targetSize = calculateTargetResolution(exportSize, originalSize, currentImageSize)
+
+    if (targetSize.width === exportSize.width && targetSize.height === exportSize.height) {
+      return dataUrl
+    }
+
+    const canvas = document.createElement('canvas')
+    canvas.width = targetSize.width
+    canvas.height = targetSize.height
+    const ctx = canvas.getContext('2d')
+    if (!ctx) {
+      return dataUrl
+    }
+    ctx.imageSmoothingEnabled = true
+    ctx.imageSmoothingQuality = 'high'
+    ctx.drawImage(img, 0, 0, targetSize.width, targetSize.height)
+
+    const resDataUrl = canvas.toDataURL(extractDataUrlMime(dataUrl), 0.92)
+    return resDataUrl
+  } catch (e) {
+    return dataUrl
+  }
 }
 
 export interface CanvasExportBounds {
@@ -327,6 +364,128 @@ export function getNonTransparentBoundingBox(
 }
 
 /**
+ * 计算缩略图目标尺寸：长边超出 maxSize 时等比缩放（短边不小于 1px），否则原样。
+ */
+export function computeThumbnailSize(
+  width: number,
+  height: number,
+  maxSize: number,
+): ImageSize {
+  if (width > height) {
+    if (width > maxSize) {
+      height = Math.max(1, Math.round((height * maxSize) / width))
+      width = maxSize
+    }
+  } else {
+    if (height > maxSize) {
+      width = Math.max(1, Math.round((width * maxSize) / height))
+      height = maxSize
+    }
+  }
+  return { width, height }
+}
+
+/**
+ * 为指定图片快速生成轻量 WebP 缩略图 DataURL（供删除后在日志列表中悬浮预览）
+ * 宽/高自动等比缩放至最大边 maxSize 像素内（默认 160px），体积仅约 1.5~3KB
+ * @param srcUrlOrBlob 图片 URL、DataURL 或二进制 Blob
+ * @param maxSize 最大边长像素，默认 160
+ */
+export async function captureAssetThumbnail(
+  srcUrlOrBlob: string | Blob,
+  maxSize: number = 160
+): Promise<string | undefined> {
+  if (!srcUrlOrBlob) return undefined;
+
+  let objectUrlToRevoke: string | null = null;
+  let srcUrl: string;
+
+  if (typeof srcUrlOrBlob === 'string') {
+    srcUrl = srcUrlOrBlob;
+  } else {
+    try {
+      srcUrl = URL.createObjectURL(srcUrlOrBlob);
+      objectUrlToRevoke = srcUrl;
+    } catch {
+      return undefined;
+    }
+  }
+
+  const revokeObjectUrl = () => {
+    if (objectUrlToRevoke) {
+      try {
+        URL.revokeObjectURL(objectUrlToRevoke);
+      } catch {}
+      objectUrlToRevoke = null;
+    }
+  };
+
+  // 1500ms 超时保护，避免大图或损坏资源悬挂
+  let img: HTMLImageElement | null = null;
+  try {
+    img = await loadImageWithTimeout(srcUrl, 1500, { crossOrigin: true });
+  } finally {
+    // 图片 onload 后解码数据已由 Image 元素持有，先于绘制回收 blob URL 不影响 drawImage
+    revokeObjectUrl();
+  }
+  if (!img) return undefined;
+
+  try {
+    let { naturalWidth: width, naturalHeight: height } = img;
+    if (!width || !height) {
+      width = img.width || 0;
+      height = img.height || 0;
+    }
+    if (width <= 0 || height <= 0) {
+      return undefined;
+    }
+
+    const size = computeThumbnailSize(width, height, maxSize);
+
+    const canvas = document.createElement('canvas');
+    canvas.width = size.width;
+    canvas.height = size.height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      return undefined;
+    }
+
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'medium';
+    ctx.drawImage(img, 0, 0, size.width, size.height);
+
+    // 优先使用高压缩比的 webp，降级为 jpeg
+    let dataUrl = '';
+    try {
+      dataUrl = canvas.toDataURL('image/webp', 0.65);
+    } catch {
+      dataUrl = canvas.toDataURL('image/jpeg', 0.65);
+    }
+    return dataUrl || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * 计算裁剪后的目标保存物理尺寸：
+ * 长宽比与原图一致且宽差 < 10px（未裁剪且未大幅超出）→ 还原 100% 原始物理分辨率；
+ * 否则（发生裁剪或标注线条向外延伸）→ 输出内容包围盒的真实物理像素尺寸。
+ * 两个阈值（0.02 / 10）是行为核心，独立成纯函数以便直测。
+ */
+export function computeTrimTargetSize(contentBox: BoundingBox, originalSize: ImageSize): ImageSize {
+  const { width: origW, height: origH } = originalSize
+  const contentAspect = contentBox.width / contentBox.height
+  const origAspect = origW / origH
+
+  // 检查长宽比是否与原图一致且尺寸接近原图（允许微小误差）
+  if (Math.abs(contentAspect - origAspect) < 0.02 && Math.abs(contentBox.width - origW) < 10) {
+    return { width: origW, height: origH }
+  }
+  return { width: contentBox.width, height: contentBox.height }
+}
+
+/**
  * 像素级裁剪多余透明像素，并按 100% 原始比例还原重采样
  */
 export async function trimAndScaleDataUrl(
@@ -337,107 +496,69 @@ export async function trimAndScaleDataUrl(
     return dataUrl
   }
 
-  return new Promise((resolve) => {
-    let resolved = false
-    const done = (result: string) => {
-      if (!resolved) {
-        resolved = true
-        resolve(result)
-      }
-    }
-
-    const timer = setTimeout(() => {
-      warn('trimAndScaleDataUrl timed out, fallback to raw dataUrl')
-      done(dataUrl)
-    }, 3000)
-
-    const img = new Image()
-    img.onload = () => {
-      clearTimeout(timer)
-      try {
-        const srcW = img.width
-        const srcH = img.height
-
-        const tempCanvas = document.createElement('canvas')
-        tempCanvas.width = srcW
-        tempCanvas.height = srcH
-        const tempCtx = tempCanvas.getContext('2d', { willReadFrequently: true })
-        if (!tempCtx) {
-          done(dataUrl)
-          return
-        }
-
-        tempCtx.drawImage(img, 0, 0)
-        const contentBox = getNonTransparentBoundingBox(tempCtx, srcW, srcH)
-
-        // 如果全透明或者无法找到有效边界，直接返回原始 dataUrl
-        if (!contentBox || contentBox.width <= 0 || contentBox.height <= 0) {
-          done(dataUrl)
-          return
-        }
-
-        // 计算目标保存物理尺寸
-        const { width: origW, height: origH } = originalSize
-        const contentAspect = contentBox.width / contentBox.height
-        const origAspect = origW / origH
-
-        let targetW: number
-        let targetH: number
-
-        // 检查长宽比是否与原图一致且尺寸接近原图（允许微小误差）
-        if (Math.abs(contentAspect - origAspect) < 0.02 && Math.abs(contentBox.width - origW) < 10) {
-          // 未改变长宽比且尺寸接近原图（未裁剪且未大幅超出）：直接还原为 100% 原始物理分辨率
-          targetW = origW
-          targetH = origH
-        } else {
-          // 发生了裁剪或标注线条向外延伸：输出实际内容包围盒的真实物理像素尺寸
-          targetW = contentBox.width
-          targetH = contentBox.height
-        }
-
-        // 创建最终精细裁剪并重采样放缩的离屏 Canvas
-        const outCanvas = document.createElement('canvas')
-        outCanvas.width = targetW
-        outCanvas.height = targetH
-        const outCtx = outCanvas.getContext('2d')
-        if (!outCtx) {
-          done(dataUrl)
-          return
-        }
-
-        outCtx.imageSmoothingEnabled = true
-        outCtx.imageSmoothingQuality = 'high'
-
-        // 核心：精准切除外围透明像素，只绘制 contentBox 内容，放缩至 targetW x targetH
-        outCtx.drawImage(
-          img,
-          contentBox.left,
-          contentBox.top,
-          contentBox.width,
-          contentBox.height,
-          0,
-          0,
-          targetW,
-          targetH,
-        )
-
-        const mimeMatch = dataUrl.match(/^data:(image\/[a-zA-Z+-]+);/)
-        const mimeType = mimeMatch ? mimeMatch[1] : 'image/png'
-        const resDataUrl = outCanvas.toDataURL(mimeType, 0.92)
-        done(resDataUrl)
-      } catch (e) {
-        warn('trimAndScaleDataUrl failed, fallback to raw dataUrl', e)
-        done(dataUrl)
-      }
-    }
-
-    img.onerror = () => {
-      clearTimeout(timer)
-      done(dataUrl)
-    }
-
-    img.src = dataUrl
+  // 3 秒保底超时（像素扫描耗时高于普通重采样）
+  const img = await loadImageWithTimeout(dataUrl, 3000, {
+    timeoutWarn: 'trimAndScaleDataUrl timed out, fallback to raw dataUrl',
   })
+  if (!img) {
+    return dataUrl
+  }
+
+  try {
+    const srcW = img.width
+    const srcH = img.height
+
+    const tempCanvas = document.createElement('canvas')
+    tempCanvas.width = srcW
+    tempCanvas.height = srcH
+    const tempCtx = tempCanvas.getContext('2d', { willReadFrequently: true })
+    if (!tempCtx) {
+      return dataUrl
+    }
+
+    tempCtx.drawImage(img, 0, 0)
+    const contentBox = getNonTransparentBoundingBox(tempCtx, srcW, srcH)
+
+    // 如果全透明或者无法找到有效边界，直接返回原始 dataUrl
+    if (!contentBox || contentBox.width <= 0 || contentBox.height <= 0) {
+      return dataUrl
+    }
+
+    const targetSize = computeTrimTargetSize(contentBox, originalSize)
+    const targetW = targetSize.width
+    const targetH = targetSize.height
+
+    // 创建最终精细裁剪并重采样放缩的离屏 Canvas
+    const outCanvas = document.createElement('canvas')
+    outCanvas.width = targetW
+    outCanvas.height = targetH
+    const outCtx = outCanvas.getContext('2d')
+    if (!outCtx) {
+      return dataUrl
+    }
+
+    outCtx.imageSmoothingEnabled = true
+    outCtx.imageSmoothingQuality = 'high'
+
+    // 核心：精准切除外围透明像素，只绘制 contentBox 内容，放缩至 targetW x targetH
+    outCtx.drawImage(
+      img,
+      contentBox.left,
+      contentBox.top,
+      contentBox.width,
+      contentBox.height,
+      0,
+      0,
+      targetW,
+      targetH,
+    )
+
+    const resDataUrl = outCanvas.toDataURL(extractDataUrlMime(dataUrl), 0.92)
+    return resDataUrl
+  } catch (e) {
+    warn('trimAndScaleDataUrl failed, fallback to raw dataUrl', e)
+    return dataUrl
+  }
 }
 
 export interface ShortcutAction {
@@ -554,7 +675,7 @@ export async function prepareCanvasExport(
   // 3. 抽取纯矢量标注图层
   const vectorData = extractVectorDataFromTui(editorInstance)
 
-  // 2. 导出位图
+  // 4. 导出位图（Fabric 导出失败时回退 raw toDataURL + 分辨率还原）
   let dataUrl = exportEditorCanvasDataUrl(editorInstance, originalSize)
   if (!dataUrl) {
     const rawDataUrl = typeof editorInstance.toDataURL === 'function' ? editorInstance.toDataURL() : ''
@@ -565,7 +686,7 @@ export async function prepareCanvasExport(
     dataUrl = await adjustDataUrlResolution(rawDataUrl, originalSize, currentImgSize)
   }
 
-  // 3. Alpha 像素切边与 100% 原始比例重采样
+  // 5. Alpha 像素切边与 100% 原始比例重采样
   dataUrl = await trimAndScaleDataUrl(dataUrl, originalSize)
 
   return {
@@ -573,121 +694,4 @@ export async function prepareCanvasExport(
     vectorData,
   }
 }
-
-/**
- * 为指定图片快速生成轻量 WebP 缩略图 DataURL（供删除后在日志列表中悬浮预览）
- * 宽/高自动等比缩放至最大边 maxSize 像素内（默认 160px），体积仅约 1.5~3KB
- * @param srcUrlOrBlob 图片 URL、DataURL 或二进制 Blob
- * @param maxSize 最大边长像素，默认 160
- */
-export async function captureAssetThumbnail(
-  srcUrlOrBlob: string | Blob,
-  maxSize: number = 160
-): Promise<string | undefined> {
-  if (!srcUrlOrBlob) return undefined;
-
-  let objectUrlToRevoke: string | null = null;
-  let srcUrl: string;
-
-  if (typeof srcUrlOrBlob === 'string') {
-    srcUrl = srcUrlOrBlob;
-  } else {
-    try {
-      srcUrl = URL.createObjectURL(srcUrlOrBlob);
-      objectUrlToRevoke = srcUrl;
-    } catch {
-      return undefined;
-    }
-  }
-
-  return new Promise((resolve) => {
-    let resolved = false;
-    const cleanup = () => {
-      if (objectUrlToRevoke) {
-        try {
-          URL.revokeObjectURL(objectUrlToRevoke);
-        } catch {}
-        objectUrlToRevoke = null;
-      }
-    };
-
-    const done = (result?: string) => {
-      if (resolved) return;
-      resolved = true;
-      cleanup();
-      resolve(result);
-    };
-
-    // 1500ms 超时保护，避免大图或损坏资源悬挂
-    const timer = setTimeout(() => {
-      done(undefined);
-    }, 1500);
-
-    try {
-      const img = new Image();
-      img.crossOrigin = 'anonymous';
-      img.onload = () => {
-        clearTimeout(timer);
-        try {
-          let { naturalWidth: width, naturalHeight: height } = img;
-          if (!width || !height) {
-            width = img.width || 0;
-            height = img.height || 0;
-          }
-          if (width <= 0 || height <= 0) {
-            done(undefined);
-            return;
-          }
-
-          if (width > height) {
-            if (width > maxSize) {
-              height = Math.max(1, Math.round((height * maxSize) / width));
-              width = maxSize;
-            }
-          } else {
-            if (height > maxSize) {
-              width = Math.max(1, Math.round((width * maxSize) / height));
-              height = maxSize;
-            }
-          }
-
-          const canvas = document.createElement('canvas');
-          canvas.width = width;
-          canvas.height = height;
-          const ctx = canvas.getContext('2d');
-          if (!ctx) {
-            done(undefined);
-            return;
-          }
-
-          ctx.imageSmoothingEnabled = true;
-          ctx.imageSmoothingQuality = 'medium';
-          ctx.drawImage(img, 0, 0, width, height);
-
-          // 优先使用高压缩比的 webp，降级为 jpeg
-          let dataUrl = '';
-          try {
-            dataUrl = canvas.toDataURL('image/webp', 0.65);
-          } catch {
-            dataUrl = canvas.toDataURL('image/jpeg', 0.65);
-          }
-          done(dataUrl || undefined);
-        } catch {
-          done(undefined);
-        }
-      };
-
-      img.onerror = () => {
-        clearTimeout(timer);
-        done(undefined);
-      };
-
-      img.src = srcUrl;
-    } catch {
-      clearTimeout(timer);
-      done(undefined);
-    }
-  });
-}
-
 

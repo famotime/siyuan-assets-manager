@@ -1,9 +1,13 @@
 import { t } from '@/i18n'
 import type {
+  DeletionActionType,
   DeleteDestination,
   IDeletedItemRecord,
 } from './deletion-logger'
 import type { AssetInfo } from './siyuan-db'
+import type { BlockRef } from './asset-model'
+import type { IBlockAnchor } from './rollback-anchor'
+import type { IAffectedViewCell } from './attribute-view'
 import {
   pushMsg,
   sql,
@@ -264,6 +268,175 @@ export function buildUnifiedCleanupConfirmMessage(summary: ICleanupSummary): ICo
   }
 }
 
+// ---------------------------------------------------------------------------
+// 三条删除执行路径（single / batch / unified）共用的底层助手。
+// 行为契约：快照先于删除采集；单个失败只告警不中断；改写/删除记录仅在内容实际变化时落盘。
+// ---------------------------------------------------------------------------
+
+/** 删除目的地：内核支持 OS 回收站时优先回收站，否则永久删除 */
+function getDeleteDestination(): DeleteDestination {
+  return isTrashSupported() ? 'os-trash' : 'permanent'
+}
+
+/**
+ * 采集引用块的删除前快照：逐块重查最新 markdown（片段）与锚点捕获清单。
+ * SQL 未命中 / 查询失败时回退用引用自带信息建锚点条目（single 与 batch 两条路径共用）。
+ */
+async function collectRefSnapshots(
+  references: BlockRef[] | undefined,
+): Promise<{
+  snippets: Record<string, string>
+  blocksToCapture: Array<{ id: string, root_id?: string, parent_id?: string }>
+}> {
+  const snippets: Record<string, string> = {}
+  const blocksToCapture: Array<{ id: string, root_id?: string, parent_id?: string }> = []
+
+  if (references && references.length > 0) {
+    for (const ref of references) {
+      if (!ref.id) continue
+      try {
+        const rows = await sql(`SELECT id, parent_id, root_id, markdown FROM blocks WHERE id = '${ref.id}'`)
+        if (rows && rows.length > 0) {
+          const row = rows[0]
+          if (row.markdown) {
+            snippets[ref.id] = row.markdown
+          }
+          blocksToCapture.push({
+            id: ref.id,
+            root_id: row.root_id || ref.root_id,
+            parent_id: row.parent_id,
+          })
+        } else {
+          blocksToCapture.push({
+            id: ref.id,
+            root_id: ref.root_id,
+          })
+        }
+      } catch {
+        blocksToCapture.push({
+          id: ref.id,
+          root_id: ref.root_id,
+        })
+      }
+    }
+  }
+
+  return { snippets, blocksToCapture }
+}
+
+/**
+ * 执行资产本体删除与引用清理（画布文件 / 普通文件 / 丢失资源），并采集 IAL 与数据库单元格快照。
+ * 快照必须先于删除采集（single 与 batch 两条路径共用）。
+ */
+async function deleteAssetWithRefCleanup(asset: AssetInfo) {
+  // 删除前快照：块属性（IAL）与数据库单元格中的引用也会被清理，必须可回退
+  const ialSnapshots = asset.isCanvasAsset
+    ? {}
+    : await captureAssetAttrSnapshots(asset.references || [], asset.name)
+  const affectedViewCells = asset.isCanvasAsset
+    ? new Map<string, []>()
+    : await captureAttributeViewAssetCells([asset.name])
+
+  if (asset.isCanvasAsset) {
+    await deleteCanvasAssetFile(asset, isTrashSupported())
+  } else if (!asset.isMissing) {
+    await deleteAssetFile(asset.name)
+  }
+  if (asset.references && asset.references.length > 0 && !asset.isCanvasAsset) {
+    await removeAssetFromBlocks(asset.references, asset.name)
+  }
+
+  return { ialSnapshots, affectedViewCells }
+}
+
+/**
+ * 构造单资产删除记录（affectedBlocks 回退到引用映射，快照仅在非空时记录）。
+ */
+function buildAffectedDeletionRecord(
+  asset: AssetInfo,
+  thumbnail: string | undefined,
+  affectedBlockRecords: IBlockAnchor[],
+  snippets: Record<string, string>,
+  ialSnapshots: Record<string, Record<string, string>>,
+  affectedViewCells: Map<string, IAffectedViewCell[]>,
+): IDeletedItemRecord {
+  const itemIalSnapshots = Object.keys(ialSnapshots).length > 0 ? ialSnapshots : undefined
+  const itemAffectedViews = affectedViewCells.get(asset.name) || []
+  return {
+    fileName: asset.name,
+    originalRelativePath: asset.isCanvasAsset ? (asset.canvasAssetStoragePath || asset.name) : `data/assets/${asset.name}`,
+    size: asset.size || 0,
+    thumbnail,
+    affectedBlocks: affectedBlockRecords.length > 0
+      ? affectedBlockRecords
+      : (asset.references || []).map((r) => ({
+          id: r.id,
+          root_id: r.root_id,
+        })),
+    originalMarkdownSnippets: Object.keys(snippets).length > 0 ? snippets : undefined,
+    originalIalSnapshots: itemIalSnapshots,
+    affectedViews: itemAffectedViews.length > 0 ? itemAffectedViews : undefined,
+  }
+}
+
+/** 包装删除日志落库：仅在有记录时写入，失败只告警不中断删除流程 */
+async function recordDeletionSafely(
+  actionType: DeletionActionType,
+  items: IDeletedItemRecord[],
+  freedBytes: number,
+  canRollback: boolean,
+  errorLabel: string,
+): Promise<void> {
+  if (items.length === 0) return
+  try {
+    await recordDeletionBatch({
+      actionType,
+      destination: getDeleteDestination(),
+      items,
+      freedBytes,
+      canRollback,
+    })
+  } catch (logErr) {
+    error(`[cleanup-workflow] ${errorLabel}:`, logErr)
+  }
+}
+
+/**
+ * 底图批量删除循环（batch 与 unified 共用）：缩略图捕获 + 删除 + 记录，
+ * 单个失败只告警不中断。
+ */
+async function deleteOriginalsBatch(
+  originals: Array<AssetInfo & { path?: string }>,
+  deletedRecords: IDeletedItemRecord[],
+  onDeleted: (freedBytes: number) => void,
+  errorLabel: string,
+): Promise<void> {
+  for (const orig of originals) {
+    try {
+      let thumbnail: string | undefined
+      try {
+        const blob = await readOriginalImage(orig.originalStoragePath || orig.name)
+        if (blob) {
+          thumbnail = await captureAssetThumbnail(blob)
+        }
+      } catch {}
+
+      const ok = await deleteOriginalImage(orig.originalStoragePath || orig.name)
+      if (ok) {
+        onDeleted(orig.size || 0)
+        deletedRecords.push({
+          fileName: orig.name,
+          originalRelativePath: orig.originalStoragePath || orig.name,
+          size: orig.size || 0,
+          thumbnail,
+        })
+      }
+    } catch (err) {
+      error(`[cleanup-workflow] ${errorLabel}: ${orig.name}`, err)
+    }
+  }
+}
+
 /**
  * 执行单个资源删除（普通文件或原始底图）
  */
@@ -286,7 +459,7 @@ export async function executeSingleAssetDeletion(
       await deleteOriginalImage(asset.originalStoragePath || asset.name)
       notify(t('cleanup.originalDeletedNotify', { name: asset.name }))
 
-      const destination: DeleteDestination = isTrashSupported() ? 'os-trash' : 'permanent'
+      const destination: DeleteDestination = getDeleteDestination()
       try {
         await recordDeletionBatch({
           actionType: 'single-delete',
@@ -327,58 +500,11 @@ export async function executeSingleAssetDeletion(
       } catch {}
     }
 
-    const snippets: Record<string, string> = {}
-    const blocksToCapture: Array<{ id: string, root_id?: string, parent_id?: string }> = []
-
-    if (asset.references && asset.references.length > 0) {
-      for (const ref of asset.references) {
-        if (!ref.id) continue
-        try {
-          const rows = await sql(`SELECT id, parent_id, root_id, markdown FROM blocks WHERE id = '${ref.id}'`)
-          if (rows && rows.length > 0) {
-            const row = rows[0]
-            if (row.markdown) {
-              snippets[ref.id] = row.markdown
-            }
-            blocksToCapture.push({
-              id: ref.id,
-              root_id: row.root_id || ref.root_id,
-              parent_id: row.parent_id,
-            })
-          } else {
-            blocksToCapture.push({
-              id: ref.id,
-              root_id: ref.root_id,
-            })
-          }
-        } catch {
-          blocksToCapture.push({
-            id: ref.id,
-            root_id: ref.root_id,
-          })
-        }
-      }
-    }
-
+    const { snippets, blocksToCapture } = await collectRefSnapshots(asset.references)
     const affectedBlockRecords = await captureBlockAnchors(blocksToCapture, createChildBlocksCache())
 
-    // 删除前快照：块属性（IAL）与数据库单元格中的引用也会被清理，必须可回退
-    const ialSnapshots = asset.isCanvasAsset
-      ? {}
-      : await captureAssetAttrSnapshots(asset.references || [], asset.name)
-    const affectedViewCells = asset.isCanvasAsset
-      ? new Map<string, []>()
-      : await captureAttributeViewAssetCells([asset.name])
-
-    if (asset.isCanvasAsset) {
-      await deleteCanvasAssetFile(asset, isTrashSupported())
-    } else if (!asset.isMissing) {
-      await deleteAssetFile(asset.name)
-    }
-
-    if (asset.references && asset.references.length > 0 && !asset.isCanvasAsset) {
-      await removeAssetFromBlocks(asset.references, asset.name)
-    }
+    // 本体删除与引用清理（含删除前 IAL / 数据库单元格快照采集）
+    const { ialSnapshots, affectedViewCells } = await deleteAssetWithRefCleanup(asset)
 
     notify(
       asset.isMissing
@@ -388,35 +514,9 @@ export async function executeSingleAssetDeletion(
           : t('cleanup.assetRefsDeletedNotify', { name: asset.name }),
     )
 
-    const destination: DeleteDestination = isTrashSupported() ? 'os-trash' : 'permanent'
     const hasRefs = Boolean(asset.references && asset.references.length > 0 && !asset.isCanvasAsset)
-    const itemIalSnapshots = Object.keys(ialSnapshots).length > 0 ? ialSnapshots : undefined
-    const itemAffectedViews = affectedViewCells.get(asset.name) || []
-    try {
-      await recordDeletionBatch({
-        actionType: 'single-delete',
-        destination,
-        items: [{
-          fileName: asset.name,
-          originalRelativePath: asset.isCanvasAsset ? (asset.canvasAssetStoragePath || asset.name) : (asset.isOriginal ? (asset.originalStoragePath || asset.name) : `data/assets/${asset.name}`),
-          size: asset.size || 0,
-          thumbnail,
-          affectedBlocks: affectedBlockRecords.length > 0
-            ? affectedBlockRecords
-            : (asset.references || []).map((r) => ({
-                id: r.id,
-                root_id: r.root_id,
-              })),
-          originalMarkdownSnippets: Object.keys(snippets).length > 0 ? snippets : undefined,
-          originalIalSnapshots: itemIalSnapshots,
-          affectedViews: itemAffectedViews.length > 0 ? itemAffectedViews : undefined,
-        }],
-        freedBytes: asset.size || 0,
-        canRollback: hasRefs,
-      })
-    } catch (logErr) {
-      error('[cleanup-workflow] 记录单文件删除批次失败:', logErr)
-    }
+    const item = buildAffectedDeletionRecord(asset, thumbnail, affectedBlockRecords, snippets, ialSnapshots, affectedViewCells)
+    await recordDeletionSafely('single-delete', [item], asset.size || 0, hasRefs, '记录单文件删除批次失败')
 
     return {
       success: true,
@@ -462,127 +562,34 @@ export async function executeBatchAssetsDeletion(
           } catch {}
         }
 
-        const snippets: Record<string, string> = {}
-        const blocksToCapture: Array<{ id: string, root_id?: string, parent_id?: string }> = []
-
         if (asset.references && asset.references.length > 0) {
           hasAnyRollbackableRefs = true
-          for (const ref of asset.references) {
-            if (!ref.id) continue
-            try {
-              const rows = await sql(`SELECT id, parent_id, root_id, markdown FROM blocks WHERE id = '${ref.id}'`)
-              if (rows && rows.length > 0) {
-                const row = rows[0]
-                if (row.markdown) {
-                  snippets[ref.id] = row.markdown
-                }
-                blocksToCapture.push({
-                  id: ref.id,
-                  root_id: row.root_id || ref.root_id,
-                  parent_id: row.parent_id,
-                })
-              } else {
-                blocksToCapture.push({
-                  id: ref.id,
-                  root_id: ref.root_id,
-                })
-              }
-            } catch {
-              blocksToCapture.push({
-                id: ref.id,
-                root_id: ref.root_id,
-              })
-            }
-          }
         }
-
+        const { snippets, blocksToCapture } = await collectRefSnapshots(asset.references)
         const affectedBlockRecords = await captureBlockAnchors(blocksToCapture, anchorCache)
 
-        // 删除前快照：块属性（IAL）与数据库单元格中的引用也会被清理，必须可回退
-        const ialSnapshots = asset.isCanvasAsset
-          ? {}
-          : await captureAssetAttrSnapshots(asset.references || [], asset.name)
-        const affectedViewCells = asset.isCanvasAsset
-          ? new Map<string, []>()
-          : await captureAttributeViewAssetCells([asset.name])
+        // 本体删除与引用清理（含删除前 IAL / 数据库单元格快照采集）
+        const { ialSnapshots, affectedViewCells } = await deleteAssetWithRefCleanup(asset)
 
-        if (asset.isCanvasAsset) {
-          await deleteCanvasAssetFile(asset, isTrashSupported())
-        } else if (!asset.isMissing) {
-          await deleteAssetFile(asset.name)
-        }
-        if (asset.references && asset.references.length > 0 && !asset.isCanvasAsset) {
-          await removeAssetFromBlocks(asset.references, asset.name)
-        }
         if (asset.isMissing) {
           deletedMissingCount++
         } else {
           deletedRegularCount++
           freedBytes += asset.size || 0
         }
-        const itemIalSnapshots = Object.keys(ialSnapshots).length > 0 ? ialSnapshots : undefined
-        const itemAffectedViews = affectedViewCells.get(asset.name) || []
-        deletedRecords.push({
-          fileName: asset.name,
-          originalRelativePath: asset.isCanvasAsset ? (asset.canvasAssetStoragePath || asset.name) : `data/assets/${asset.name}`,
-          size: asset.size || 0,
-          thumbnail,
-          affectedBlocks: affectedBlockRecords.length > 0
-            ? affectedBlockRecords
-            : (asset.references || []).map((r) => ({
-                id: r.id,
-                root_id: r.root_id,
-              })),
-          originalMarkdownSnippets: Object.keys(snippets).length > 0 ? snippets : undefined,
-          originalIalSnapshots: itemIalSnapshots,
-          affectedViews: itemAffectedViews.length > 0 ? itemAffectedViews : undefined,
-        })
+        deletedRecords.push(buildAffectedDeletionRecord(asset, thumbnail, affectedBlockRecords, snippets, ialSnapshots, affectedViewCells))
       } catch (err) {
         error(`[cleanup-workflow] 批量删除普通资源失败: ${asset.name}`, err)
       }
     }
 
     // 2. 删除原始底图
-    for (const orig of summary.originalAssets) {
-      try {
-        let thumbnail: string | undefined
-        try {
-          const blob = await readOriginalImage(orig.originalStoragePath || orig.name)
-          if (blob) {
-            thumbnail = await captureAssetThumbnail(blob)
-          }
-        } catch {}
+    await deleteOriginalsBatch(summary.originalAssets, deletedRecords, (bytes) => {
+      deletedOriginalCount++
+      freedBytes += bytes
+    }, '批量删除原始底图失败')
 
-        const ok = await deleteOriginalImage(orig.originalStoragePath || orig.name)
-        if (ok) {
-          deletedOriginalCount++
-          freedBytes += orig.size || 0
-          deletedRecords.push({
-            fileName: orig.name,
-            originalRelativePath: orig.originalStoragePath || orig.name,
-            size: orig.size || 0,
-            thumbnail,
-          })
-        }
-      } catch (err) {
-        error(`[cleanup-workflow] 批量删除原始底图失败: ${orig.name}`, err)
-      }
-    }
-
-    if (deletedRecords.length > 0) {
-      const destination: DeleteDestination = isTrashSupported() ? 'os-trash' : 'permanent'
-      try {
-        await recordDeletionBatch({
-          actionType: 'batch-delete',
-          destination,
-          items: deletedRecords,
-          freedBytes,
-          canRollback: hasAnyRollbackableRefs,
-        })
-      } catch (logErr) {
-        error('[cleanup-workflow] 记录批量删除批次失败:', logErr)
-      }
-    }
+    await recordDeletionSafely('batch-delete', deletedRecords, freedBytes, hasAnyRollbackableRefs, '记录批量删除批次失败')
 
     const parts: string[] = []
     if (deletedRegularCount > 0) parts.push(t('cleanup.countRegularPart', { n: deletedRegularCount }))
@@ -714,46 +721,12 @@ export async function executeUnifiedCleanup(
     }
 
     // 2. 清理孤立底图
-    for (const orig of orphanOriginals) {
-      try {
-        let thumbnail: string | undefined
-        try {
-          const blob = await readOriginalImage(orig.originalStoragePath || orig.name)
-          if (blob) {
-            thumbnail = await captureAssetThumbnail(blob)
-          }
-        } catch {}
+    await deleteOriginalsBatch(orphanOriginals, deletedRecords, (bytes) => {
+      deletedOriginalsCount++
+      freedBytes += bytes
+    }, '删除孤立底图失败')
 
-        const ok = await deleteOriginalImage(orig.originalStoragePath || orig.name)
-        if (ok) {
-          deletedOriginalsCount++
-          freedBytes += orig.size || 0
-          deletedRecords.push({
-            fileName: orig.name,
-            originalRelativePath: orig.originalStoragePath || orig.name,
-            size: orig.size || 0,
-            thumbnail,
-          })
-        }
-      } catch (err) {
-        error(`[cleanup-workflow] 删除孤立底图失败: ${orig.name}`, err)
-      }
-    }
-
-    if (deletedRecords.length > 0) {
-      const destination: DeleteDestination = isTrashSupported() ? 'os-trash' : 'permanent'
-      try {
-        await recordDeletionBatch({
-          actionType: 'orphan-cleanup',
-          destination,
-          items: deletedRecords,
-          freedBytes,
-          canRollback: false,
-        })
-      } catch (logErr) {
-        error('[cleanup-workflow] 记录清理批次失败:', logErr)
-      }
-    }
+    await recordDeletionSafely('orphan-cleanup', deletedRecords, freedBytes, false, '记录清理批次失败')
 
     notify(t('cleanup.unifiedDoneNotify', {
       assetCount: deletedAssetsCount,

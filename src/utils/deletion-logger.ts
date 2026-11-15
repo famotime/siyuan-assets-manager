@@ -64,6 +64,20 @@ export interface IDeletionBatch {
   rollbackReport?: IRollbackReport;
 }
 
+/**
+ * 汇总单条删除记录关联的文档 ID（root_id 优先，缺失回退块 id，Set 去重）。
+ * 删除历史弹窗与卡片的跳转、标题拉取共用同一收集口径。
+ */
+export function collectAffectedDocIds(blocks: IBlockAnchor[] | undefined | null): string[] {
+  if (!blocks || blocks.length === 0) return [];
+  const docIds = new Set<string>();
+  for (const ref of blocks) {
+    const docId = ref.root_id || ref.id;
+    if (docId) docIds.add(docId);
+  }
+  return Array.from(docIds);
+}
+
 export const DELETION_HISTORY_FILE = 'deletion-history.json';
 export const DELETION_HISTORY_STORAGE_KEY = 'siyuan_assets_deletion_history';
 export const DELETION_LIMIT_STORAGE_KEY = 'siyuan_assets_deletion_history_limit';

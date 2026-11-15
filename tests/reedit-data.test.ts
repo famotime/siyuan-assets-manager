@@ -1,10 +1,11 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import {
   serializeReEditMetadata,
   deserializeReEditMetadata,
   decodeHtmlEntities,
   isValidReEditMetadata,
   calculateSimpleHash,
+  resolveReEditMetadata,
   COMPRESSION_THRESHOLD_BYTES,
 } from '../src/utils/reedit-data';
 import type { IAssetReEditMetadata } from '../src/types/reedit';
@@ -131,5 +132,71 @@ describe('reedit-data utility tests', () => {
     expect(hash1).toBe(hash2);
     expect(hash1).not.toBe(hash3);
     expect(hash1.length).toBeGreaterThan(0);
+  });
+
+  // RF-008：从 ImageEditorDialog watch(visible) 机械搬移的元数据解析编排（deps 注入式）
+  describe('resolveReEditMetadata', () => {
+    const sampleMeta: IAssetReEditMetadata = {
+      version: 1,
+      renderedAssetName: 'pic.png',
+      originalStoragePath: 'storage/petal/siyuan-assets-manager/originals/orig.png',
+      fabricJson: '{"objects":[]}',
+    };
+
+    function buildDeps(overrides: Partial<Record<string, any>> = {}) {
+      return {
+        readMetadataFile: vi.fn().mockResolvedValue(null),
+        saveMetadataFile: vi.fn().mockResolvedValue(undefined),
+        findReEditBlockId: vi.fn().mockResolvedValue(undefined),
+        getBlockReEditData: vi.fn().mockResolvedValue(null),
+        ...overrides,
+      } as any;
+    }
+
+    it('prefers the Sidecar metadata without touching block attributes', async () => {
+      const deps = buildDeps({ readMetadataFile: vi.fn().mockResolvedValue(sampleMeta) });
+
+      const meta = await resolveReEditMetadata('pic.png', 'block-1', deps);
+
+      expect(meta).toEqual(sampleMeta);
+      expect(deps.readMetadataFile).toHaveBeenCalledWith('pic.png');
+      expect(deps.findReEditBlockId).not.toHaveBeenCalled();
+      expect(deps.getBlockReEditData).not.toHaveBeenCalled();
+      expect(deps.saveMetadataFile).not.toHaveBeenCalled();
+    });
+
+    it('falls back to block attributes and self-heals the metadata into the Sidecar', async () => {
+      const deps = buildDeps({
+        getBlockReEditData: vi.fn().mockResolvedValue(sampleMeta),
+      });
+
+      const meta = await resolveReEditMetadata('pic.png', 'block-1', deps);
+
+      expect(meta).toEqual(sampleMeta);
+      expect(deps.getBlockReEditData).toHaveBeenCalledWith('block-1');
+      expect(deps.saveMetadataFile).toHaveBeenCalledWith('pic.png', sampleMeta);
+    });
+
+    it('infers the target block id when none is provided and tolerates inference failures', async () => {
+      const deps = buildDeps({
+        findReEditBlockId: vi.fn().mockResolvedValue('inferred-block'),
+        getBlockReEditData: vi.fn().mockResolvedValue(sampleMeta),
+      });
+
+      const meta = await resolveReEditMetadata('pic.png', undefined, deps);
+
+      expect(meta).toEqual(sampleMeta);
+      expect(deps.getBlockReEditData).toHaveBeenCalledWith('inferred-block');
+    });
+
+    it('returns null without throwing when every source fails', async () => {
+      const deps = buildDeps({
+        readMetadataFile: vi.fn().mockRejectedValue(new Error('sidecar io')),
+        findReEditBlockId: vi.fn().mockRejectedValue(new Error('catalog down')),
+      });
+
+      const meta = await resolveReEditMetadata('pic.png', undefined, deps);
+      expect(meta).toBeNull();
+    });
   });
 });

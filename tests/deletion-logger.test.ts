@@ -7,6 +7,7 @@ import {
   recordDeletionBatch,
   clearDeletionHistory,
   updateBatchStatus,
+  collectAffectedDocIds,
   DELETION_HISTORY_FILE,
   DELETION_HISTORY_STORAGE_KEY,
   DELETION_LIMIT_STORAGE_KEY,
@@ -148,5 +149,33 @@ describe('deletion-logger unit tests', () => {
     await clearDeletionHistory();
     const emptyHistory = await getDeletionHistory();
     expect(emptyHistory.length).toBe(0);
+  });
+
+  // RF-008：affectedBlocks → 文档 ID 收集口径收敛（弹窗/卡片四处同型实现 → 单一实现）
+  describe('collectAffectedDocIds', () => {
+    it('prefers root_id and deduplicates doc ids', () => {
+      const blocks = [
+        { id: 'block-1', root_id: 'doc-1' },
+        { id: 'block-2', root_id: 'doc-1' },
+        { id: 'block-3', root_id: 'doc-2' },
+      ];
+      expect(collectAffectedDocIds(blocks)).toEqual(['doc-1', 'doc-2']);
+    });
+
+    it('falls back to the block id when root_id is missing and drops empties', () => {
+      const blocks = [
+        { id: 'block-orphan' },
+        { id: 'block-void', root_id: '' },
+        { id: '' },
+      ];
+      // 空字符串 root_id 按 `root_id || id` 语义回退到块 id（与既有实现一致）；两者皆空的块丢弃
+      expect(collectAffectedDocIds(blocks as any)).toEqual(['block-orphan', 'block-void']);
+    });
+
+    it('returns an empty array for missing or empty block lists', () => {
+      expect(collectAffectedDocIds(undefined)).toEqual([]);
+      expect(collectAffectedDocIds(null)).toEqual([]);
+      expect(collectAffectedDocIds([])).toEqual([]);
+    });
   });
 });

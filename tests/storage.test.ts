@@ -7,6 +7,8 @@ import {
   setStorageAdapter,
   defaultStorage,
   blobToText,
+  detectStorageAdapter,
+  ORIGINALS_STORAGE_RELATIVE,
 } from '../src/utils/storage';
 
 describe('Storage Module & Seam', () => {
@@ -321,6 +323,125 @@ describe('Storage Module & Seam', () => {
         expect(mockExec).toHaveBeenCalledWith(expected);
       }
     );
+  });
+
+  // RF-004：适配器探测与门面回退补测（生产入口 defaultStorage 的适配器选择此前零覆盖）
+  describe('detectStorageAdapter', () => {
+    afterEach(() => {
+      setStorageAdapter(null);
+      delete (window as any).require;
+      delete (window as any).siyuan;
+    });
+
+    it('returns the custom adapter when one is registered', () => {
+      const custom = new MemoryStorageAdapter();
+      setStorageAdapter(custom);
+      expect(detectStorageAdapter()).toBe(custom);
+    });
+
+    it('selects the Electron adapter when node require provides fs/path and dataDir is known', () => {
+      const fakeFs = { existsSync: () => true };
+      const fakePath = { join: (...parts: string[]) => parts.join('/') };
+      const requireMock = vi.fn((mod: string) => (mod === 'fs' ? fakeFs : fakePath));
+      (window as any).require = requireMock;
+      (window as any).siyuan = { config: { system: { dataDir: '/siyuan-data' } } };
+
+      const adapter = detectStorageAdapter();
+      expect(adapter).toBeInstanceOf(ElectronStorageAdapter);
+      expect(requireMock.mock.calls).toEqual(expect.arrayContaining([['fs'], ['path']]));
+    });
+
+    it('derives dataDir from workspaceDir when system.dataDir is missing', () => {
+      const fakePath = { join: (...parts: string[]) => parts.join('/') };
+      (window as any).require = vi.fn((mod: string) => (mod === 'fs' ? {} : fakePath));
+      (window as any).siyuan = { workspaceDir: '/workspace' };
+
+      expect(detectStorageAdapter()).toBeInstanceOf(ElectronStorageAdapter);
+    });
+
+    it('falls back to the HTTP adapter when no data dir can be resolved', () => {
+      // 注意：vitest/Node 环境下全局 require 存在（fs/path 可得），
+      // HTTP 兜底的真实分支条件是"dataDir 与 workspaceDir 均解析不出"，而非"没有 require"
+      expect(detectStorageAdapter()).toBeInstanceOf(HttpStorageAdapter);
+    });
+  });
+
+  describe('deleteToTrash facade fallbacks', () => {
+    function buildAdapter(withTrash: boolean) {
+      return {
+        stat: vi.fn(),
+        read: vi.fn(),
+        write: vi.fn(),
+        delete: vi.fn().mockResolvedValue(true),
+        list: vi.fn().mockResolvedValue([]),
+        ...(withTrash ? { deleteToTrash: vi.fn().mockResolvedValue(true) } : {}),
+      };
+    }
+
+    it('delegates to the adapter deleteToTrash when available', async () => {
+      const adapter = buildAdapter(true);
+      const client = new StorageClient(() => adapter as any);
+
+      const canvasAssetPath = '/data/storage/petal/siyuan-canvas/x.canvas/assets/a.png';
+      await expect(client.deleteToTrash(canvasAssetPath)).resolves.toBe(true);
+      expect(adapter.deleteToTrash).toHaveBeenCalledWith(canvasAssetPath);
+      expect(adapter.delete).not.toHaveBeenCalled();
+    });
+
+    it('falls back to plain delete when the adapter lacks trash support', async () => {
+      const adapter = buildAdapter(false);
+      const client = new StorageClient(() => adapter as any);
+
+      await expect(client.deleteToTrash('/data/assets/pic.png')).resolves.toBe(true);
+      expect(adapter.delete).toHaveBeenCalledWith('/data/assets/pic.png');
+    });
+
+    it('deleteAssetToTrash / deleteOriginalToTrash fall back with normalized domain paths', async () => {
+      const adapter = buildAdapter(false);
+      const client = new StorageClient(() => adapter as any);
+
+      await expect(client.deleteAssetToTrash('pic.png')).resolves.toBe(true);
+      expect(adapter.delete).toHaveBeenCalledWith('/data/assets/pic.png');
+
+      await expect(client.deleteOriginalToTrash('orig.png')).resolves.toBe(true);
+      expect(adapter.delete).toHaveBeenCalledWith(`/data/${ORIGINALS_STORAGE_RELATIVE}/orig.png`);
+    });
+
+    it('isTrashSupported reports false for adapters without the capability', () => {
+      const adapter = buildAdapter(false);
+      const client = new StorageClient(() => adapter as any);
+      expect(client.isTrashSupported()).toBe(false);
+    });
+  });
+
+  describe('readAssetMetadata robustness', () => {
+    it('returns null for corrupt JSON payloads instead of throwing', async () => {
+      const adapter = {
+        read: vi.fn().mockResolvedValue(new Blob(['{invalid json'], { type: 'application/json' })),
+      };
+      const client = new StorageClient(() => adapter as any);
+
+      await expect(client.readAssetMetadata('a.png')).resolves.toBeNull();
+    });
+
+    it('returns null when the metadata blob is missing or empty', async () => {
+      const missing = { read: vi.fn().mockResolvedValue(null) };
+      const clientA = new StorageClient(() => missing as any);
+      await expect(clientA.readAssetMetadata('a.png')).resolves.toBeNull();
+
+      const empty = { read: vi.fn().mockResolvedValue(new Blob([''])) };
+      const clientB = new StorageClient(() => empty as any);
+      await expect(clientB.readAssetMetadata('a.png')).resolves.toBeNull();
+    });
+
+    it('parses valid metadata payloads', async () => {
+      const valid = JSON.stringify({ version: 1, renderedAssetName: 'a.png', fabricJson: '{}' });
+      const adapter = {
+        read: vi.fn().mockResolvedValue(new Blob([valid], { type: 'application/json' })),
+      };
+      const client = new StorageClient(() => adapter as any);
+      await expect(client.readAssetMetadata('a.png')).resolves.toMatchObject({ renderedAssetName: 'a.png' });
+    });
   });
 });
 

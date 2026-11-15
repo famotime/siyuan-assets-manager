@@ -347,7 +347,6 @@ import {
   ArrowUpNarrowWide,
   RotateCw,
   CopyMinus,
-  Sparkles,
   Trash2,
   XSquare,
   Search,
@@ -405,7 +404,6 @@ import {
   isPlayableAudioAsset,
   isPlayableVideoAsset,
   sortAssets,
-  splitFileName,
   groupReferencesByDoc,
   groupAssetsByDocument,
   applyPinnedDocOrder,
@@ -1095,8 +1093,6 @@ function warnScanNote(message: string) {
   scanError.value = null;
   scanPhaseLabel.value = message;
 }
-
-export type { AssetTargetedUpdateDetail };
 
 /**
  * 定向更新编排壳：列表与选中集的就地变换在 asset-targeted-update.ts 纯函数中完成，

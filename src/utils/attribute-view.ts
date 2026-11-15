@@ -1,7 +1,7 @@
 import { t } from '@/i18n';
 import { sql } from '../api';
 import { defaultStorage, blobToText } from './storage';
-import { extractAssetNamesFromMarkdown, escapeRegExp, removeAssetFromMarkdown } from './asset-markdown';
+import { extractAssetNamesFromMarkdown, buildAssetPathRegex, makeAssetInChecker, removeAssetFromMarkdown } from './asset-markdown';
 import { restoreAssetReference } from './inverse-reference';
 import { type BlockRef, formatReadableDocPath } from './asset-model';
 import { log, warn, error } from './logger';
@@ -319,16 +319,15 @@ export async function replaceAssetInAttributeViews(oldAssetName: string, newAsse
   try {
     const jsonFiles = await listAttributeViewJsonFiles();
 
-    const oldEscaped = escapeRegExp(oldAssetName);
-    let oldEncoded = '';
+    // 与 markdown 侧 replaceAssetInMarkdown 共用同一套匹配语义：
+    // 终止符断言（同前缀文件名 / PDF 标注母体路径保护）+ 外链 URL 上下文排除（外链不算本地引用）
+    let encodedName = '';
     try {
-      oldEncoded = escapeRegExp(encodeURIComponent(oldAssetName));
+      encodedName = encodeURIComponent(oldAssetName);
     } catch (e) {}
-
-    // 匹配 assets/foo.png 及其可能的 URI 编码格式
-    const regexOld = new RegExp(`assets/${oldEscaped}(?=[)"'\\s?#{}\\]>,;!]|\$)`, 'g');
-    const regexEncoded = oldEncoded && oldEncoded !== oldEscaped
-      ? new RegExp(`assets/${oldEncoded}(?=[)"'\\s?#{}\\]>,;!]|\$)`, 'g')
+    const regexOld = buildAssetPathRegex(oldAssetName);
+    const regexEncoded = encodedName && encodedName !== oldAssetName
+      ? buildAssetPathRegex(encodedName)
       : null;
 
     for (const file of jsonFiles) {
@@ -381,12 +380,8 @@ export async function removeAssetFromAttributeViews(assetName: string): Promise<
   try {
     const jsonFiles = await listAttributeViewJsonFiles();
 
-    let encodedName = '';
-    try {
-      encodedName = encodeURIComponent(assetName);
-    } catch (e) {}
-    const hasAssetIn = (text: string) =>
-      text.includes(`assets/${assetName}`) || (encodedName !== assetName && text.includes(`assets/${encodedName}`));
+    // 保守检测口径（外链 URL 中段也命中），改写精度由 removeAssetFromMarkdown 保证
+    const hasAssetIn = makeAssetInChecker(assetName);
 
     for (const file of jsonFiles) {
       const filePath = `${ATTRIBUTE_VIEW_STORAGE_DIR}/${file.name}`;
@@ -430,13 +425,19 @@ export async function removeAssetFromAttributeViews(assetName: string): Promise<
             const keptItems: any[] = [];
             for (const item of value.mAsset) {
               if (item && typeof item.content === 'string' && item.content && hasAssetIn(item.content)) {
-                const cleaned = removeAssetFromMarkdown(item.content, assetName).trim();
-                if (cleaned) {
-                  item.content = cleaned;
+                const cleaned = removeAssetFromMarkdown(item.content, assetName);
+                // 检测命中但改写未生效（如外链 URL 中段）：内容原样保留，不产生假写入
+                if (cleaned !== item.content) {
+                  const trimmed = cleaned.trim();
+                  if (trimmed) {
+                    item.content = trimmed;
+                    keptItems.push(item);
+                  }
+                  // 清理后为空：该资源项整体移除
+                  fileChanged = true;
+                } else {
                   keptItems.push(item);
                 }
-                // 清理后为空：该资源项整体移除
-                fileChanged = true;
               } else {
                 keptItems.push(item);
               }

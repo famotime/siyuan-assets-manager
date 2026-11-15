@@ -195,8 +195,8 @@ import {
   Image,
   FileText,
 } from 'lucide-vue-next';
-import type { IDeletionBatch, IDeletedItemRecord, DeletionActionType } from '../utils/deletion-logger';
-import { formatAssetSize } from '../utils/asset-list';
+import { collectAffectedDocIds, type IDeletionBatch, type IDeletedItemRecord, type DeletionActionType } from '../utils/deletion-logger';
+import { formatAssetSize, formatAssetTime } from '../utils/asset-list';
 import { showMessage } from 'siyuan';
 import { t } from '../i18n';
 
@@ -215,16 +215,9 @@ defineEmits<{
   (e: 'hide-preview'): void;
 }>();
 
-function formatTime(timestamp: number): string {
-  if (!timestamp) return '-';
-  const d = new Date(timestamp);
-  const pad = (n: number) => n.toString().padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
-}
-
-function formatSize(bytes: number): string {
-  return formatAssetSize(bytes);
-}
+// 复用 asset-list 的格式化实现（与列表组件一致，消除逐行重复）
+const formatTime = formatAssetTime;
+const formatSize = formatAssetSize;
 
 function getActionBadgeText(type: DeletionActionType): string {
   switch (type) {
@@ -263,13 +256,7 @@ function copyBatchFilePaths() {
 }
 
 function getItemDocIds(item: IDeletedItemRecord): string[] {
-  if (!item.affectedBlocks || item.affectedBlocks.length === 0) return [];
-  const docIds = new Set<string>();
-  for (const ref of item.affectedBlocks) {
-    const docId = ref.root_id || ref.id;
-    if (docId) docIds.add(docId);
-  }
-  return Array.from(docIds);
+  return collectAffectedDocIds(item.affectedBlocks);
 }
 
 function hasItemDoc(item: IDeletedItemRecord): boolean {

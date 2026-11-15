@@ -302,3 +302,71 @@ describe('asset markdown helpers', () => {
     expect(extracted).toContain('cover.png')
   })
 })
+
+// RF-001：引用匹配口径统一。外链 URL（协议前缀）中的 `assets/...` 中段不是本地引用，
+// 同前缀文件名（.bak / _thumb）必须与 replace 侧一样受终止符断言保护。
+describe('external URL boundary and prefix safety', () => {
+  it('keeps same-prefix file names intact when removing an asset (align with replace side)', () => {
+    const markdown = '![bak](assets/pic.png.bak) 与 ![thumb](assets/pic.png_thumb.jpg)'
+    expect(removeAssetFromMarkdown(markdown, 'pic.png')).toBe(markdown)
+  })
+
+  it('keeps the PDF annotation token of a same-prefix pdf when removing an asset', () => {
+    const markdown = '<<assets/doc.pdf.bak#annotations=20260101120000-abcdefg "锚">>'
+    expect(removeAssetFromMarkdown(markdown, 'doc.pdf')).toBe(markdown)
+  })
+
+  it('still removes exact references when same-prefix names exist alongside', () => {
+    const markdown = '![bak](assets/pic.png.bak) ![img](assets/pic.png)'
+    expect(removeAssetFromMarkdown(markdown, 'pic.png')).toBe('![bak](assets/pic.png.bak) ')
+  })
+
+  it('does not swallow an unrelated image adjacent to the removed reference', () => {
+    expect(removeAssetFromMarkdown('![a](x.png)![b](assets/pic.png)', 'pic.png')).toBe('![a](x.png)')
+    expect(removeAssetFromMarkdown('![a](x.png) 后文 ![b](assets/pic.png)', 'pic.png')).toBe('![a](x.png) 后文 ')
+  })
+
+  it('does not swallow an unrelated link adjacent to the removed reference', () => {
+    expect(removeAssetFromMarkdown('[text](x.png)[b](assets/pic.png)', 'pic.png')).toBe('[text](x.png)')
+  })
+
+  it('does not rewrite an external URL in markdown links on replace', () => {
+    const markdown = '![x](https://cdn.example.com/assets/foo.png)'
+    expect(replaceAssetInMarkdown(markdown, 'foo.png', 'bar.png')).toBe(markdown)
+  })
+
+  it('does not strip an external URL segment in bare text on remove', () => {
+    const markdown = '参考 https://cdn.example.com/assets/foo.png 说明'
+    expect(removeAssetFromMarkdown(markdown, 'foo.png')).toBe(markdown)
+  })
+
+  it('does not count an external URL as an occurrence', () => {
+    const markdown = '![x](https://cdn.example.com/assets/foo.png)'
+    expect(countAssetOccurrences(markdown, 'foo.png')).toBe(0)
+  })
+
+  it('still replaces and counts the local reference in a mixed text with an external URL', () => {
+    const markdown = '见 https://cdn.example.com/assets/foo.png 和 ![t](assets/foo.png)'
+    expect(replaceAssetInMarkdown(markdown, 'foo.png', 'bar.png')).toBe(
+      '见 https://cdn.example.com/assets/foo.png 和 ![t](assets/bar.png)',
+    )
+    expect(countAssetOccurrences(markdown, 'foo.png')).toBe(1)
+  })
+
+  it('does not extract an external URL markdown target as an asset name', () => {
+    const extracted = extractAssetNamesFromMarkdown('![x](https://cdn.example.com/assets/foo.png)')
+    expect(extracted).toEqual([])
+  })
+
+  it('does not extract a protocol-relative URL target as an asset name', () => {
+    const extracted = extractAssetNamesFromMarkdown('![x](//cdn.example.com/assets/foo.png)')
+    expect(extracted).toEqual([])
+  })
+
+  it('keeps encoded local references working after the external URL boundary fix', () => {
+    const markdown = '![img](assets/%E4%B8%AD%E6%96%87.png)'
+    expect(replaceAssetInMarkdown(markdown, '中文.png', 'bar.png')).toBe('![img](assets/bar.png)')
+    expect(removeAssetFromMarkdown(markdown, '中文.png')).toBe('')
+    expect(countAssetOccurrences(markdown, '中文.png')).toBe(1)
+  })
+})

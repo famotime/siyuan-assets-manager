@@ -212,6 +212,15 @@ function cleanAndDecodeAssetName(rawPath: string): string[] {
   return names
 }
 
+/**
+ * 判断链接目标是否为外部链接（协议前缀如 `https:`、`data:`，或协议相对 `//`），
+ * 与 {@link normalizeAssetScanLinkDest} 的排除口径一致。
+ * 外链 URL 中段出现的 `assets/...` 子串不是本地资源引用。
+ */
+function isExternalLinkTarget(target: string): boolean {
+  return target.startsWith('//') || /^[a-zA-Z][a-zA-Z0-9+.\-]*:/.test(target)
+}
+
 function extractMarkdownLinkAssets(markdown: string): string[] {
   const assets: string[] = []
   let searchFrom = 0
@@ -227,7 +236,9 @@ function extractMarkdownLinkAssets(markdown: string): string[] {
       const norm = normalizeAssetScanLinkDest(rawTarget)
       if (norm) {
         assets.push(norm)
-      } else if (rawTarget.includes('assets/')) {
+      } else if (rawTarget.includes('assets/') && !isExternalLinkTarget(rawTarget)) {
+        // 兜底仅用于 normalize 拒绝的本地形态（如反斜杠路径）；
+        // 外链 URL（协议前缀 / 协议相对）中段的 `assets/...` 不是本地引用，不能提取为资产名
         assets.push(rawTarget)
       }
       searchFrom = end + 1
@@ -276,9 +287,19 @@ function findMarkdownLinkTargetEnd(markdown: string, assetStart: number): number
  */
 const ASSET_PATH_TERMINATOR = '(?=[)"\'\\s?#{}\\]>，。、；：！？,!;:|/]|$)'
 
-/** 构造资源路径匹配正则；替换、计数、限量替换必须共用同一套匹配语义 */
-function buildAssetPathRegex(assetName: string): RegExp {
-  return new RegExp(`assets/${escapeRegExp(assetName)}${ASSET_PATH_TERMINATOR}`, 'g')
+/**
+ * 外链 URL 上下文负向环视：`assets/...` 紧跟在 `协议://主机/路径/` 中段时不算本地引用
+ * （对齐 {@link normalizeAssetScanLinkDest} 的协议拒绝口径）。
+ * 本地根相对路径 `/assets/x.png`、相对路径 `../assets/x.png` 前方均无 `://`，不受影响。
+ */
+const EXTERNAL_URL_CONTEXT_LOOKBEHIND = '(?<![a-zA-Z][a-zA-Z0-9+.\\-]*://[^\\s"\'()<>]*/)'
+
+/**
+ * 构造资源路径匹配正则；替换、计数、限量替换、删除必须共用同一套匹配语义：
+ * 终止符断言（同前缀文件名保护）+ 外链上下文排除（外链 URL 中段保护）。
+ */
+export function buildAssetPathRegex(assetName: string): RegExp {
+  return new RegExp(`${EXTERNAL_URL_CONTEXT_LOOKBEHIND}assets/${escapeRegExp(assetName)}${ASSET_PATH_TERMINATOR}`, 'g')
 }
 
 export function safeEncodeURIComponent(value: string): string {
@@ -287,6 +308,20 @@ export function safeEncodeURIComponent(value: string): string {
   } catch (e) {
     return value
   }
+}
+
+/**
+ * 构造"文本是否包含某资源引用"的保守判定器（原始名 + URI 编码名）。
+ *
+ * 检测口径 ⊇ 引用计数口径：子串包含判定会命中外链 URL 中段与同前缀文件名（保守方向，宁可多检测）；
+ * 改写精度由 {@link buildAssetPathRegex}（终止符 + 外链上下文排除）单独保证——
+ * 检测命中而改写未命中的位置（外链、同前缀文件名）内容不会被改动，
+ * 因此调用方在改写后必须以"内容是否实际变化"决定是否落盘。
+ */
+export function makeAssetInChecker(assetName: string): (text: string) => boolean {
+  const encoded = safeEncodeURIComponent(assetName)
+  return (text: string) =>
+    text.includes(`assets/${assetName}`) || (encoded !== assetName && text.includes(`assets/${encoded}`))
 }
 
 /**
@@ -379,12 +414,20 @@ function removeAssetFromMarkdownSingle(markdown: string, assetName: string): str
   const htmlVoidRegex = new RegExp(`<[a-zA-Z][\\w-]*\\b[^>]*?${htmlSrcAttr}[^>]*/?>`, 'g')
 
   // 思源 PDF 标注引用形如 <<assets/doc.pdf#annotations=xx "锚文本">>，
-  // 资源被删除后整个标注 token 失效，需整段移除，而不是只抹路径留下 <<#...>> 残渣
-  const annotTokenRegex = new RegExp(`<<[^>]*assets/${escapedName}[^>]*>>`, 'g')
+  // 资源被删除后整个标注 token 失效，需整段移除，而不是只抹路径留下 <<#...>> 残渣。
+  // 同样套用共享终止符断言，避免同前缀 pdf（如 doc.pdf.bak）的标注被误删
+  const annotTokenRegex = new RegExp(
+    `<<[^>]*assets/${escapedName}${ASSET_PATH_TERMINATOR}[^>]*>>`,
+    'g',
+  )
 
-  const imgRegex = new RegExp(`!\\[.*?\\]\\(assets/${escapedName}\\)(\\{.*?\\})?`, 'g')
-  const linkRegex = new RegExp(`\\[.*?\\]\\(assets/${escapedName}\\)(\\{.*?\\})?`, 'g')
-  const pathRegex = new RegExp(`assets/${escapedName}`, 'g')
+  // 锚文本约束（[^\\]]*?）：懒惰通配会跨链接边界回溯，把目标引用前面的无关图片/链接
+  // 一并整段吞掉（如删除 pic.png 时 `![a](x.png)![b](assets/pic.png)` 整体消失）。
+  // 锚文本不允许越过 `]`，使每处引用独立匹配。
+  const imgRegex = new RegExp(`!\\[([^\\]]*?)\\]\\(assets/${escapedName}\\)(\\{.*?\\})?`, 'g')
+  const linkRegex = new RegExp(`\\[([^\\]]*?)\\]\\(assets/${escapedName}\\)(\\{.*?\\})?`, 'g')
+  // 与替换/计数共用同一套匹配语义：终止符断言 + 外链上下文排除
+  const pathRegex = buildAssetPathRegex(assetName)
 
   return markdown
     .replace(htmlPairedRegex, '')

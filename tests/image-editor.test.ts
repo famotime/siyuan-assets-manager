@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   calculateAnnotationShapeSize,
   calculateDialogSize,
@@ -10,6 +10,12 @@ import {
   getEditorShortcutAction,
   resetCanvasObjects,
   captureAssetThumbnail,
+  adjustDataUrlResolution,
+  trimAndScaleDataUrl,
+  prepareCanvasExport,
+  computeThumbnailSize,
+  computeTrimTargetSize,
+  extractDataUrlMime,
 } from '../src/utils/image-editor'
 import {
   resetHostViewport,
@@ -19,6 +25,54 @@ import {
   removeTuiSvgArtifacts,
 } from '../src/utils/host-isolation'
 import { resolveImageEditorConstructor } from '../src/utils/tui-image-editor-bridge'
+
+/**
+ * 可控 Image 桩：jsdom 不会为 data: URL 触发 onload，
+ * 由用例手动触发 onload/onerror 驱动异步管线走到指定分支。
+ */
+const stub = {
+  instances: [] as Array<{
+    crossOrigin: string | boolean
+    onload: (() => void) | null
+    onerror: (() => void) | null
+    src: string
+    width: number
+    height: number
+    naturalWidth: number
+    naturalHeight: number
+  }>,
+}
+
+function stubControllableImage() {
+  stub.instances = []
+  vi.stubGlobal('Image', class {
+    crossOrigin: string | boolean = ''
+    onload: (() => void) | null = null
+    onerror: (() => void) | null = null
+    src = ''
+    width = 0
+    height = 0
+    naturalWidth = 0
+    naturalHeight = 0
+    constructor() {
+      stub.instances.push(this as never)
+    }
+  })
+}
+
+/** jsdom 未实现 URL.createObjectURL：临时注入并在用例结束后还原 */
+function stubUrlObjectLifecycle(): ReturnType<typeof vi.fn> {
+  const revokeSpy = vi.fn()
+  ;(URL as any).createObjectURL = vi.fn(() => `blob:mock-${stub.instances.length}`)
+  ;(URL as any).revokeObjectURL = revokeSpy
+  return revokeSpy
+}
+
+afterEach(() => {
+  delete (URL as any).createObjectURL
+  delete (URL as any).revokeObjectURL
+  vi.unstubAllGlobals()
+})
 
 describe('image editor helpers', () => {
   it('calculates dialog size within viewport bounds', () => {
@@ -347,6 +401,200 @@ describe('image editor helpers', () => {
     it('returns undefined when image load fails gracefully without throwing', async () => {
       const res = await captureAssetThumbnail('http://invalid-url-that-does-not-exist.local/img.png')
       expect(res).toBeUndefined()
+    })
+
+    it('revokes the object URL when the blob image has zero dimensions', async () => {
+      stubControllableImage()
+      const revokeSpy = stubUrlObjectLifecycle()
+      const blob = new Blob(['fake'], { type: 'image/png' })
+
+      const pending = captureAssetThumbnail(blob, 160)
+      const img = stub.instances[stub.instances.length - 1]
+      img.onload?.()
+
+      expect(await pending).toBeUndefined()
+      expect(revokeSpy).toHaveBeenCalledTimes(1)
+    })
+
+    it('revokes the object URL when loading times out', async () => {
+      stubControllableImage()
+      const revokeSpy = stubUrlObjectLifecycle()
+      vi.useFakeTimers()
+      try {
+        const blob = new Blob(['fake'], { type: 'image/png' })
+        const pending = captureAssetThumbnail(blob, 160)
+        await vi.advanceTimersByTimeAsync(1500)
+
+        expect(await pending).toBeUndefined()
+        expect(revokeSpy).toHaveBeenCalledTimes(1)
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('returns undefined (instead of a dataUrl) when canvas context is unavailable', async () => {
+      stubControllableImage()
+      stubUrlObjectLifecycle()
+      // jsdom 无 2D 栅格实现：getContext('2d') 返回 null，走降级路径
+
+      const pending = captureAssetThumbnail('/assets/pic.png', 160)
+      const img = stub.instances[stub.instances.length - 1]
+      img.naturalWidth = 320
+      img.naturalHeight = 240
+      img.onload?.()
+
+      expect(await pending).toBeUndefined()
+    })
+  })
+
+  describe('async dataUrl pipeline fallback chains', () => {
+    it('adjustDataUrlResolution returns input for empty/invalid args', async () => {
+      expect(await adjustDataUrlResolution('', { width: 100, height: 80 })).toBe('')
+      expect(await adjustDataUrlResolution('data:image/png;base64,AAA', null as any)).toBe('data:image/png;base64,AAA')
+      expect(await adjustDataUrlResolution('data:image/png;base64,AAA', { width: 0, height: 80 })).toBe('data:image/png;base64,AAA')
+    })
+
+    it('adjustDataUrlResolution falls back to the raw dataUrl on load timeout', async () => {
+      stubControllableImage()
+      vi.useFakeTimers()
+      try {
+        const pending = adjustDataUrlResolution('data:image/png;base64,AAA', { width: 100, height: 80 })
+        await vi.advanceTimersByTimeAsync(2000)
+        expect(await pending).toBe('data:image/png;base64,AAA')
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('adjustDataUrlResolution falls back to the raw dataUrl on image error', async () => {
+      stubControllableImage()
+      const pending = adjustDataUrlResolution('data:image/png;base64,AAA', { width: 100, height: 80 })
+      const img = stub.instances[stub.instances.length - 1]
+      img.onerror?.()
+      expect(await pending).toBe('data:image/png;base64,AAA')
+    })
+
+    it('adjustDataUrlResolution keeps the dataUrl when no rescale is needed', async () => {
+      stubControllableImage()
+      const pending = adjustDataUrlResolution('data:image/png;base64,AAA', { width: 100, height: 80 })
+      const img = stub.instances[stub.instances.length - 1]
+      img.width = 100
+      img.height = 80
+      img.onload?.()
+      expect(await pending).toBe('data:image/png;base64,AAA')
+    })
+
+    it('adjustDataUrlResolution falls back to the raw dataUrl when canvas context is unavailable', async () => {
+      stubControllableImage()
+      // jsdom 无 2D 栅格实现：需要缩放但 getContext 返回 null → 降级返回原样
+      const pending = adjustDataUrlResolution('data:image/png;base64,AAA', { width: 100, height: 80 })
+      const img = stub.instances[stub.instances.length - 1]
+      img.width = 200
+      img.height = 160
+      img.onload?.()
+      expect(await pending).toBe('data:image/png;base64,AAA')
+    })
+
+    it('trimAndScaleDataUrl returns input for empty/invalid args', async () => {
+      expect(await trimAndScaleDataUrl('', { width: 100, height: 80 })).toBe('')
+      expect(await trimAndScaleDataUrl('data:image/png;base64,AAA', { width: 0, height: 0 })).toBe('data:image/png;base64,AAA')
+    })
+
+    it('trimAndScaleDataUrl falls back to the raw dataUrl on load timeout', async () => {
+      stubControllableImage()
+      vi.useFakeTimers()
+      try {
+        const pending = trimAndScaleDataUrl('data:image/png;base64,AAA', { width: 100, height: 80 })
+        await vi.advanceTimersByTimeAsync(3000)
+        expect(await pending).toBe('data:image/png;base64,AAA')
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('trimAndScaleDataUrl falls back to the raw dataUrl on image error', async () => {
+      stubControllableImage()
+      const pending = trimAndScaleDataUrl('data:image/png;base64,AAA', { width: 100, height: 80 })
+      const img = stub.instances[stub.instances.length - 1]
+      img.onerror?.()
+      expect(await pending).toBe('data:image/png;base64,AAA')
+    })
+
+    it('trimAndScaleDataUrl falls back to the raw dataUrl when canvas context is unavailable', async () => {
+      stubControllableImage()
+      const pending = trimAndScaleDataUrl('data:image/png;base64,AAA', { width: 100, height: 80 })
+      const img = stub.instances[stub.instances.length - 1]
+      img.width = 100
+      img.height = 80
+      img.onload?.()
+      expect(await pending).toBe('data:image/png;base64,AAA')
+    })
+
+    it('prepareCanvasExport throws for a null editor instance', async () => {
+      await expect(prepareCanvasExport(null, { width: 100, height: 80 })).rejects.toThrow('editorInstance is null')
+    })
+
+    it('prepareCanvasExport survives exitEditing failures and still returns export data', async () => {
+      stubControllableImage()
+      vi.useFakeTimers()
+      try {
+        const mockEditor = {
+          // fabric canvas 不可用（返回 null）：导出走 raw toDataURL 回退链
+          _graphics: {
+            getCanvas: () => null,
+          },
+          getCropzoneRect: () => ({ width: 10, height: 10, left: 0, top: 0 }),
+          crop: async () => {},
+          toDataURL: () => 'data:image/png;base64,RAW',
+          getImageSize: () => ({ width: 100, height: 80 }),
+        }
+
+        const pending = prepareCanvasExport(mockEditor as any, { width: 100, height: 80 })
+        // exportEditorCanvasDataUrl 返回 null → adjustDataUrlResolution 超时兜底(2s) → trim 超时兜底(3s)
+        await vi.advanceTimersByTimeAsync(2000 + 3000)
+        const result = await pending
+        expect(result.dataUrl).toBe('data:image/png;base64,RAW')
+        expect(result.vectorData).toBeNull()
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+  })
+
+  describe('pure decision helpers extracted from the async pipeline', () => {
+    it('computeThumbnailSize scales proportionally within maxSize', () => {
+      // 横图缩放
+      expect(computeThumbnailSize(320, 240, 160)).toEqual({ width: 160, height: 120 })
+      // 竖图缩放
+      expect(computeThumbnailSize(240, 480, 160)).toEqual({ width: 80, height: 160 })
+      // 未超限原样
+      expect(computeThumbnailSize(100, 80, 160)).toEqual({ width: 100, height: 80 })
+      // 极端比例下短边不小于 1
+      expect(computeThumbnailSize(10000, 20, 160)).toEqual({ width: 160, height: 1 })
+    })
+
+    it('computeTrimTargetSize restores original size when content matches the original closely', () => {
+      // 长宽比一致且宽差 < 10 → 还原 100% 原始物理分辨率
+      expect(computeTrimTargetSize({ left: 0, top: 0, width: 800, height: 600 }, { width: 800, height: 600 }))
+        .toEqual({ width: 800, height: 600 })
+      expect(computeTrimTargetSize({ left: 2, top: 3, width: 795, height: 598 }, { width: 800, height: 600 }))
+        .toEqual({ width: 800, height: 600 })
+    })
+
+    it('computeTrimTargetSize keeps the content box when cropped or extended', () => {
+      // 宽差 ≥ 10（发生裁剪）→ 输出内容包围盒真实尺寸
+      expect(computeTrimTargetSize({ left: 50, top: 50, width: 400, height: 300 }, { width: 800, height: 600 }))
+        .toEqual({ width: 400, height: 300 })
+      // 长宽比差 ≥ 0.02 → 输出内容包围盒真实尺寸
+      expect(computeTrimTargetSize({ left: 0, top: 0, width: 700, height: 600 }, { width: 800, height: 600 }))
+        .toEqual({ width: 700, height: 600 })
+    })
+
+    it('extractDataUrlMime reads the mime type or defaults to png', () => {
+      expect(extractDataUrlMime('data:image/webp;base64,AAA')).toBe('image/webp')
+      expect(extractDataUrlMime('data:image/jpeg;base64,AAA')).toBe('image/jpeg')
+      expect(extractDataUrlMime('data:image/png;base64,AAA')).toBe('image/png')
+      expect(extractDataUrlMime('not-a-data-url')).toBe('image/png')
     })
   })
 })

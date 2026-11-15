@@ -83,7 +83,8 @@ import { showConfirm } from '../utils/confirm';
 import { pushMsg } from '../api';
 import { log, warn, error } from '../utils/logger';
 import { usePlugin } from '../utils/plugin-context';
-import { DEFAULT_IMAGE_EDITOR_TOOLS } from '../index';
+import { DEFAULT_IMAGE_EDITOR_TOOLS } from '../utils/editor-tools';
+import { resolveReEditMetadata } from '../utils/reedit-data';
 import type { IAssetReEditMetadata } from '../types/reedit';
 
 const props = defineProps<{
@@ -105,9 +106,6 @@ const originalSize = ref<{ width: number; height: number }>({ width: 0, height: 
 const isReEditMode = ref(false);
 const reEditMetadata = ref<IAssetReEditMetadata | null>(null);
 const originalStoragePath = ref('');
-
-// 编辑器初始化就绪状态，用于 Teleport 挂载
-const isEditorReady = ref(false);
 
 /**
  * 拦截键盘快捷键，支持 Esc 退出，并防止事件冒泡至思源笔记触发思源全局撤销/重做或快捷键
@@ -158,6 +156,19 @@ function handleKeyDown(e: KeyboardEvent) {
   }
 }
 
+/** 拆卸编辑器外围：清理 TUI 注入的 SVG、解锁宿主滚动、复位视口（rAF 后再补一次，防止布局残留） */
+function teardownEditorChrome() {
+  removeTuiSvgArtifacts();
+  unlockHostScroll();
+  resetHostViewport();
+  if (typeof requestAnimationFrame === 'function') {
+    requestAnimationFrame(() => {
+      resetHostViewport();
+      cleanTuiSvgArtifacts();
+    });
+  }
+}
+
 watch(() => props.visible, async (newVal) => {
   if (newVal && props.assetName) {
     // 进入编辑器界面：立即锁定宿主滚动、清理并隔离可能存在的 TUI SVG 节点，重置视口
@@ -166,7 +177,6 @@ watch(() => props.visible, async (newVal) => {
     resetHostViewport();
 
     window.addEventListener('keydown', handleKeyDown, true);
-    isEditorReady.value = false;
     isReEditMode.value = false;
     reEditMetadata.value = null;
     originalStoragePath.value = '';
@@ -174,43 +184,24 @@ watch(() => props.visible, async (newVal) => {
     let imageBlob: Blob | null = null;
     let initialUrl = '';
 
-    // 1. 优先从 Sidecar 读取元数据（全局真理源，不随块删除而丢失）
-    let meta: IAssetReEditMetadata | null = null;
-    try {
-      meta = await readAssetMetadataFile(props.assetName);
-    } catch (sidecarErr) {
-      warn('[ImageEditorDialog] 读取 Sidecar 元数据失败:', sidecarErr);
-    }
-
-    // 2. 若 Sidecar 未命中，回退到块属性查找（向前兼容）
-    let targetBlockId = props.blockId;
-    if (!meta) {
-      if (!targetBlockId) {
+    // 二次编辑元数据解析编排（Sidecar 优先 → 块属性回退 → 自愈迁移）已收敛至 reedit-data
+    const meta = await resolveReEditMetadata(props.assetName, props.blockId, {
+      readMetadataFile: readAssetMetadataFile,
+      saveMetadataFile: saveAssetMetadataFile,
+      findReEditBlockId: async (name) => {
         try {
-          const assetInfo = await getAssetInfoByName(props.assetName);
+          const assetInfo = await getAssetInfoByName(name);
           if (assetInfo?.reEditBlockId) {
-            targetBlockId = assetInfo.reEditBlockId;
-          } else if (assetInfo?.references && assetInfo.references.length === 1) {
-            targetBlockId = assetInfo.references[0].id;
+            return assetInfo.reEditBlockId;
+          }
+          if (assetInfo?.references && assetInfo.references.length === 1) {
+            return assetInfo.references[0].id;
           }
         } catch (e) {}
-      }
-
-      if (targetBlockId) {
-        try {
-          meta = await getImageBlockReEditData(targetBlockId);
-          // 即时自愈：如果从块中读到了历史元数据，立即补迁至 Sidecar
-          if (meta) {
-            try {
-              await saveAssetMetadataFile(props.assetName, meta);
-              log(`[ImageEditorDialog] 成功将块 ${targetBlockId} 的元数据自愈迁移至 Sidecar: ${props.assetName}.json`);
-            } catch (migErr) {}
-          }
-        } catch (err) {
-          warn('[ImageEditorDialog] 查询块二次编辑元数据失败:', err);
-        }
-      }
-    }
+        return undefined;
+      },
+      getBlockReEditData: getImageBlockReEditData,
+    });
 
     // 3. 加载二次编辑底图
     if (meta) {
@@ -268,20 +259,11 @@ watch(() => props.visible, async (newVal) => {
     img.src = initialUrl;
   } else {
     window.removeEventListener('keydown', handleKeyDown, true);
-    isEditorReady.value = false;
     if (editorInstance) {
       editorInstance.destroy();
       editorInstance = null;
     }
-    removeTuiSvgArtifacts();
-    unlockHostScroll();
-    resetHostViewport();
-    if (typeof requestAnimationFrame === 'function') {
-      requestAnimationFrame(() => {
-        resetHostViewport();
-        cleanTuiSvgArtifacts();
-      });
-    }
+    teardownEditorChrome();
   }
 });
 
@@ -291,15 +273,7 @@ onUnmounted(() => {
     editorInstance.destroy();
     editorInstance = null;
   }
-  removeTuiSvgArtifacts();
-  unlockHostScroll();
-  resetHostViewport();
-  if (typeof requestAnimationFrame === 'function') {
-    requestAnimationFrame(() => {
-      resetHostViewport();
-      cleanTuiSvgArtifacts();
-    });
-  }
+  teardownEditorChrome();
 });
 
 async function waitForEditorImageLoaded(editor: any, maxWaitMs = 3000): Promise<boolean> {
@@ -370,9 +344,6 @@ function initEditor(url: string, onReady?: () => Promise<void>) {
   cleanTuiSvgArtifacts();
   resetHostViewport();
 
-  // 设置 ready 状态以激活 Teleport
-  isEditorReady.value = true;
-
   if (onReady) {
     (async () => {
       await waitForEditorImageLoaded(editorInstance);
@@ -391,15 +362,7 @@ function initEditor(url: string, onReady?: () => Promise<void>) {
 
 function close() {
   emit('update:visible', false);
-  removeTuiSvgArtifacts();
-  unlockHostScroll();
-  resetHostViewport();
-  if (typeof requestAnimationFrame === 'function') {
-    requestAnimationFrame(() => {
-      resetHostViewport();
-      cleanTuiSvgArtifacts();
-    });
-  }
+  teardownEditorChrome();
 }
 
 async function handleResetOriginal() {
@@ -452,6 +415,19 @@ async function downloadLocal() {
   }
 }
 
+/** 构造 save-edited 事件负载（成功导出与降级导出共用同一形状） */
+function buildSaveEditedPayload(dataUrl: string, vectorData: IVectorLayerData | null) {
+  return {
+    oldName: props.assetName,
+    dataUrl,
+    blockId: props.blockId,
+    vectorData,
+    isReEditMode: isReEditMode.value,
+    originalStoragePath: originalStoragePath.value,
+    originalSize: originalSize.value,
+  };
+}
+
 async function save() {
   if (!editorInstance) {
     warn("save clicked but editorInstance is null");
@@ -461,15 +437,7 @@ async function save() {
   try {
     const { dataUrl, vectorData } = await prepareCanvasExport(editorInstance, originalSize.value);
 
-    emit('save-edited', {
-      oldName: props.assetName,
-      dataUrl: dataUrl,
-      blockId: props.blockId,
-      vectorData: vectorData,
-      isReEditMode: isReEditMode.value,
-      originalStoragePath: originalStoragePath.value,
-      originalSize: originalSize.value,
-    });
+    emit('save-edited', buildSaveEditedPayload(dataUrl, vectorData));
     close();
   } catch (e) {
     error("Failed during save resolution adjustment", e);
@@ -480,15 +448,7 @@ async function save() {
       let rawDataUrl = editorInstance.toDataURL ? editorInstance.toDataURL() : '';
       rawDataUrl = await trimAndScaleDataUrl(rawDataUrl, originalSize.value);
       const vectorData = extractVectorDataFromTui(editorInstance);
-      emit('save-edited', {
-        oldName: props.assetName,
-        dataUrl: rawDataUrl,
-        blockId: props.blockId,
-        vectorData: vectorData,
-        isReEditMode: isReEditMode.value,
-        originalStoragePath: originalStoragePath.value,
-        originalSize: originalSize.value,
-      });
+      emit('save-edited', buildSaveEditedPayload(rawDataUrl, vectorData));
       close();
     } catch (err) {
       error("Fatal error saving image", err);

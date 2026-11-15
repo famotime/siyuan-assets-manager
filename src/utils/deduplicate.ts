@@ -242,12 +242,101 @@ export function calculateGroupRedundantSize(items: IDuplicateItem[], canonicalNa
  * 阶段三提取出的单张图片特征。
  * 定义在模块层级：阶段三的池化闭包引用该类型，函数内的局部接口不再可见。
  */
-interface IImageFeature {
+export interface IImageFeature {
   asset: AssetInfo;
   dHash: string;
   width: number;
   height: number;
   score: number;
+}
+
+/** 成对 dHash 相似度缓存键（与顺序无关），供聚类与组内平均两阶段共用 */
+export function dHashPairKey(dHashA: string, dHashB: string): string {
+  return dHashA < dHashB ? `${dHashA}|${dHashB}` : `${dHashB}|${dHashA}`;
+}
+
+/**
+ * 相似组聚类（并查集）：将汉明距离满足阈值的图片传递归并为一组。
+ * 从 scanDuplicates 拆出的纯算法单元（此前只能穿透扫描入口间接测试）。
+ *
+ * 返回聚类结果与全部成对相似度缓存：union 判定与组内平均对同一对 dHash
+ * 曾各算一遍 calculateDHashSimilarity（O(n²) 双重计算），缓存后组内平均直接查表，
+ * 大图库（数千张候选）可省一半感知比对。
+ */
+export function clusterBySimilarity(
+  features: IImageFeature[],
+  minSimilarity: number,
+): { clusters: IImageFeature[][]; pairSimilarity: Map<string, number> } {
+  const parent = new Array(features.length).fill(0).map((_, i) => i);
+  function findRoot(i: number): number {
+    if (parent[i] === i) return i;
+    parent[i] = findRoot(parent[i]);
+    return parent[i];
+  }
+  function union(i: number, j: number) {
+    const rootI = findRoot(i);
+    const rootJ = findRoot(j);
+    if (rootI !== rootJ) {
+      parent[rootI] = rootJ;
+    }
+  }
+
+  const pairSimilarity = new Map<string, number>();
+  for (let i = 0; i < features.length; i++) {
+    for (let j = i + 1; j < features.length; j++) {
+      const sim = calculateDHashSimilarity(features[i].dHash, features[j].dHash);
+      pairSimilarity.set(dHashPairKey(features[i].dHash, features[j].dHash), sim);
+      if (sim >= minSimilarity) {
+        union(i, j);
+      }
+    }
+  }
+
+  // 聚类归组
+  const clusters = new Map<number, IImageFeature[]>();
+  for (let i = 0; i < features.length; i++) {
+    const root = findRoot(i);
+    if (!clusters.has(root)) {
+      clusters.set(root, []);
+    }
+    clusters.get(root)!.push(features[i]);
+  }
+
+  return { clusters: Array.from(clusters.values()), pairSimilarity };
+}
+
+/**
+ * 扫描进度节流：每 5 项或末项回调一次（阶段二/三共用同一口径）。
+ */
+function createThrottledProgress(emit: (done: number, total: number) => void) {
+  return (done: number, total: number) => {
+    if (done % 5 === 0 || done === total) {
+      emit(done, total);
+    }
+  };
+}
+
+/**
+ * 分组装配（exact / similar 共用同构尾部）：选主 → 标记 → deriveGroupId + 冗余统计。
+ */
+function buildDuplicateGroup(
+  mode: 'exact' | 'similar',
+  items: IDuplicateItem[],
+  similarity: number,
+): IDuplicateGroup {
+  const canonicalName = pickCanonicalAsset(items);
+  for (const item of items) {
+    item.isCanonical = item.asset.name === canonicalName;
+  }
+  return {
+    id: deriveGroupId(mode, items),
+    mode,
+    similarity,
+    canonicalAssetName: canonicalName,
+    items,
+    redundantCount: items.length - 1,
+    redundantSize: calculateGroupRedundantSize(items, canonicalName),
+  };
 }
 
 /**
@@ -360,16 +449,14 @@ export async function scanDuplicates(
     {
       abortSignal,
       onError: (e, asset) => warn(`[deduplicate] 计算哈希 ${asset.name} 异常:`, e),
-      onProgress: (done, total) => {
-        if (done % 5 === 0 || done === total) {
-          onProgress({
-            phase: 'hashing',
-            current: done,
-            total,
-            message: t('scan.hashingProgressMessage', { reused, computed, done, total }),
-          });
-        }
-      },
+      onProgress: createThrottledProgress((done, total) => {
+        onProgress({
+          phase: 'hashing',
+          current: done,
+          total,
+          message: t('scan.hashingProgressMessage', { reused, computed, done, total }),
+        });
+      }),
     }
   );
 
@@ -403,21 +490,10 @@ export async function scanDuplicates(
         isCanonical: false,
       }));
 
-      const canonicalName = pickCanonicalAsset(items);
+      exactGroups.push(buildDuplicateGroup('exact', items, 1.0));
       for (const item of items) {
-        item.isCanonical = item.asset.name === canonicalName;
         exactMatchedAssetNames.add(item.asset.name);
       }
-
-      exactGroups.push({
-        id: deriveGroupId('exact', items),
-        mode: 'exact',
-        similarity: 1.0,
-        canonicalAssetName: canonicalName,
-        items,
-        redundantCount: items.length - 1,
-        redundantSize: calculateGroupRedundantSize(items, canonicalName),
-      });
     }
   }
 
@@ -487,16 +563,14 @@ export async function scanDuplicates(
     {
       abortSignal,
       onError: (e, asset) => warn(`[deduplicate] 提取特征 ${asset.name} 异常:`, e),
-      onProgress: (done, total) => {
-        if (done % 5 === 0 || done === total) {
-          onProgress({
-            phase: 'perceptual',
-            current: done,
-            total,
-            message: t('scan.perceptualProgressMessage', { reused, computed, done, total }),
-          });
-        }
-      },
+      onProgress: createThrottledProgress((done, total) => {
+        onProgress({
+          phase: 'perceptual',
+          current: done,
+          total,
+          message: t('scan.perceptualProgressMessage', { reused, computed, done, total }),
+        });
+      }),
     }
   );
 
@@ -512,42 +586,11 @@ export async function scanDuplicates(
   }
 
   // 使用并查集 (Disjoint Set) 将汉明距离满足阈值的图片聚类为疑似相似组
-  const parent = new Array(imageFeatures.length).fill(0).map((_, i) => i);
-  function findRoot(i: number): number {
-    if (parent[i] === i) return i;
-    parent[i] = findRoot(parent[i]);
-    return parent[i];
-  }
-  function union(i: number, j: number) {
-    const rootI = findRoot(i);
-    const rootJ = findRoot(j);
-    if (rootI !== rootJ) {
-      parent[rootI] = rootJ;
-    }
-  }
-
-  for (let i = 0; i < imageFeatures.length; i++) {
-    for (let j = i + 1; j < imageFeatures.length; j++) {
-      const sim = calculateDHashSimilarity(imageFeatures[i].dHash, imageFeatures[j].dHash);
-      if (sim >= minSimilarity) {
-        union(i, j);
-      }
-    }
-  }
-
-  // 聚类归组
-  const clusters = new Map<number, IImageFeature[]>();
-  for (let i = 0; i < imageFeatures.length; i++) {
-    const root = findRoot(i);
-    if (!clusters.has(root)) {
-      clusters.set(root, []);
-    }
-    clusters.get(root)!.push(imageFeatures[i]);
-  }
+  const { clusters, pairSimilarity } = clusterBySimilarity(imageFeatures, minSimilarity);
 
   const similarGroups: IDuplicateGroup[] = [];
 
-  for (const cluster of clusters.values()) {
+  for (const cluster of clusters) {
     if (cluster.length >= 2) {
       const items: IDuplicateItem[] = cluster.map(feat => ({
         asset: feat.asset,
@@ -558,31 +601,24 @@ export async function scanDuplicates(
         isCanonical: false,
       }));
 
-      const canonicalName = pickCanonicalAsset(items);
-      for (const item of items) {
-        item.isCanonical = item.asset.name === canonicalName;
-      }
-
-      // 计算平均相似度
+      // 计算平均相似度（union 阶段已算过的对直接查缓存，避免 O(n²) 重复感知比对）
       let simSum = 0;
       let pairCount = 0;
       for (let a = 0; a < cluster.length; a++) {
         for (let b = a + 1; b < cluster.length; b++) {
-          simSum += calculateDHashSimilarity(cluster[a].dHash, cluster[b].dHash);
+          const key = dHashPairKey(cluster[a].dHash, cluster[b].dHash);
+          let sim = pairSimilarity.get(key);
+          if (sim === undefined) {
+            sim = calculateDHashSimilarity(cluster[a].dHash, cluster[b].dHash);
+            pairSimilarity.set(key, sim);
+          }
+          simSum += sim;
           pairCount++;
         }
       }
       const avgSimilarity = pairCount > 0 ? simSum / pairCount : minSimilarity;
 
-      similarGroups.push({
-        id: deriveGroupId('similar', items),
-        mode: 'similar',
-        similarity: Math.round(avgSimilarity * 100) / 100,
-        canonicalAssetName: canonicalName,
-        items,
-        redundantCount: items.length - 1,
-        redundantSize: calculateGroupRedundantSize(items, canonicalName),
-      });
+      similarGroups.push(buildDuplicateGroup('similar', items, Math.round(avgSimilarity * 100) / 100));
     }
   }
 

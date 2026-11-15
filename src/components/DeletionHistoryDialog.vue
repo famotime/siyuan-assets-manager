@@ -232,10 +232,8 @@ import {
   History,
   X,
   Trash2,
-  AlertTriangle,
   RotateCcw,
   Copy,
-  CheckCircle2,
   AlertCircle,
   ExternalLink,
 } from 'lucide-vue-next';
@@ -248,13 +246,14 @@ import {
   type IDeletionBatch,
   type IDeletedItemRecord,
   type DeletionActionType,
+  collectAffectedDocIds,
 } from '../utils/deletion-logger';
 import {
   rollbackBatch,
   getRollbackChecklist,
   checkRollbackFilePresence,
 } from '../utils/rollback-engine';
-import { formatAssetSize } from '../utils/asset-list';
+import { formatAssetSize, formatAssetTime } from '../utils/asset-list';
 import { showConfirm } from '../utils/confirm';
 import { t } from '@/i18n';
 import { showMessage, openTab } from 'siyuan';
@@ -335,12 +334,9 @@ async function loadDocTitles() {
   const docIdsToFetch = new Set<string>();
   for (const batch of historyList.value) {
     for (const item of batch.items) {
-      if (item.affectedBlocks && item.affectedBlocks.length > 0) {
-        for (const ref of item.affectedBlocks) {
-          const docId = ref.root_id || ref.id;
-          if (docId && !docInfoMap.value.has(docId)) {
-            docIdsToFetch.add(docId);
-          }
+      for (const docId of collectAffectedDocIds(item.affectedBlocks)) {
+        if (!docInfoMap.value.has(docId)) {
+          docIdsToFetch.add(docId);
         }
       }
     }
@@ -440,16 +436,9 @@ function toggleExpand(batchId: string) {
   }
 }
 
-function formatTime(timestamp: number): string {
-  if (!timestamp) return '-';
-  const d = new Date(timestamp);
-  const pad = (n: number) => n.toString().padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
-}
-
-function formatSize(bytes: number): string {
-  return formatAssetSize(bytes);
-}
+// 复用 asset-list 的格式化实现（与列表组件一致，消除逐行重复）
+const formatTime = formatAssetTime;
+const formatSize = formatAssetSize;
 
 async function handleOpenRecycleBin() {
   const ok = await openOSRecycleBin();
@@ -585,35 +574,10 @@ async function executeRollback() {
 }
 
 /**
- * 提取批次关联的文档根块 ID 列表（去重）
- */
-function getBatchAffectedDocIds(batch: IDeletionBatch): string[] {
-  const docIdSet = new Set<string>();
-  for (const item of batch.items) {
-    if (item.affectedBlocks && item.affectedBlocks.length > 0) {
-      for (const ref of item.affectedBlocks) {
-        if (ref.root_id) {
-          docIdSet.add(ref.root_id);
-        } else if (ref.id) {
-          docIdSet.add(ref.id);
-        }
-      }
-    }
-  }
-  return Array.from(docIdSet);
-}
-
-/**
  * 获取条目关联的所有有效文档 ID
  */
 function getItemDocIds(item: IDeletedItemRecord): string[] {
-  if (!item.affectedBlocks || item.affectedBlocks.length === 0) return [];
-  const docIds = new Set<string>();
-  for (const ref of item.affectedBlocks) {
-    const docId = ref.root_id || ref.id;
-    if (docId) docIds.add(docId);
-  }
-  return Array.from(docIds);
+  return collectAffectedDocIds(item.affectedBlocks);
 }
 
 /**
@@ -668,19 +632,7 @@ async function openDocumentByIds(docIds: string[]) {
  * 点击明细表格中的单个文件“跳转文档”
  */
 async function handleJumpToItemDoc(item: IDeletedItemRecord) {
-  if (!item.affectedBlocks || item.affectedBlocks.length === 0) {
-    showMessage(t('history.itemNoDocMsg'), 4000, 'info');
-    return;
-  }
-
-  const docIds = Array.from(
-    new Set(
-      item.affectedBlocks
-        .map((r) => r.root_id || r.id)
-        .filter(Boolean) as string[]
-    )
-  );
-
+  const docIds = collectAffectedDocIds(item.affectedBlocks);
   if (docIds.length === 0) {
     showMessage(t('history.itemNoDocMsg'), 4000, 'info');
     return;
@@ -843,50 +795,6 @@ async function handleJumpToItemDoc(item: IDeletedItemRecord) {
   }
 }
 
-.card-header {
-  padding: 12px 14px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  cursor: pointer;
-  user-select: none;
-  gap: 10px;
-}
-
-.card-header-left {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.card-header-right {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.chevron-icon {
-  display: inline-flex;
-  transition: transform 0.2s ease;
-  color: var(--b3-theme-on-surface);
-
-  &.is-rotated {
-    transform: rotate(90deg);
-  }
-}
-
-.card-time {
-  font-size: 12px;
-  color: var(--b3-theme-on-surface);
-  opacity: 0.8;
-}
-
-.card-stat {
-  font-size: 12px;
-  color: var(--b3-theme-on-surface);
-}
-
 .badge {
   display: inline-flex;
   align-items: center;
@@ -895,38 +803,6 @@ async function handleJumpToItemDoc(item: IDeletedItemRecord) {
   padding: 2px 7px;
   border-radius: 4px;
   font-weight: 500;
-}
-
-.badge-dedup {
-  background: rgba(147, 51, 234, 0.12);
-  color: #9333ea;
-  border: 1px solid rgba(147, 51, 234, 0.25);
-}
-
-.badge-clean {
-  background: rgba(245, 158, 11, 0.12);
-  color: #d97706;
-  border: 1px solid rgba(245, 158, 11, 0.25);
-}
-
-.badge-manual {
-  background: rgba(107, 114, 128, 0.12);
-  color: #6b7280;
-  border: 1px solid rgba(107, 114, 128, 0.25);
-}
-
-.badge-dest {
-  &.is-trash {
-    background: rgba(16, 185, 129, 0.12);
-    color: #059669;
-    border: 1px solid rgba(16, 185, 129, 0.25);
-  }
-
-  &.is-permanent {
-    background: rgba(239, 68, 68, 0.12);
-    color: #dc2626;
-    border: 1px solid rgba(239, 68, 68, 0.25);
-  }
 }
 
 .badge-status {
@@ -990,120 +866,6 @@ async function handleJumpToItemDoc(item: IDeletedItemRecord) {
       color: #dc2626;
     }
   }
-}
-
-.card-body {
-  padding: 0 14px 14px 14px;
-  border-top: 1px dashed var(--b3-border-color);
-  background: var(--b3-theme-background);
-}
-
-.card-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 10px 0 6px 0;
-  font-size: 12px;
-  color: var(--b3-theme-on-surface);
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
-.card-toolbar-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  position: relative;
-  z-index: 3;
-}
-
-.files-table-container {
-  max-height: 220px;
-  overflow-y: auto;
-  overflow-x: hidden;
-  border: 1px solid var(--b3-border-color);
-  border-radius: 4px;
-}
-
-.files-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 12px;
-
-  th {
-    background: var(--b3-theme-surface, #fafafa);
-    padding: 6px 10px;
-    text-align: left;
-    font-weight: 600;
-    border-bottom: 1px solid var(--b3-border-color);
-  }
-
-  td {
-    padding: 6px 10px;
-    border-bottom: 1px solid var(--b3-border-color);
-  }
-
-  tr:last-child td {
-    border-bottom: none;
-  }
-}
-
-.file-name-cell {
-  max-width: 260px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.file-name-text {
-  font-family: var(--b3-font-family-code, monospace);
-}
-
-.file-size-cell {
-  color: var(--b3-theme-on-surface);
-}
-
-.canonical-cell {
-  max-width: 240px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.canonical-tag {
-  color: var(--b3-theme-primary);
-  font-family: var(--b3-font-family-code, monospace);
-}
-
-.refs-tag {
-  background: var(--b3-theme-surface-lighter, rgba(128, 128, 128, 0.12));
-  padding: 2px 6px;
-  border-radius: 4px;
-  font-size: 11px;
-}
-
-.rollback-report-box {
-  margin-top: 10px;
-  padding: 8px 12px;
-  border-radius: 4px;
-  background: rgba(16, 185, 129, 0.08);
-  border: 1px solid rgba(16, 185, 129, 0.2);
-  font-size: 12px;
-}
-
-.report-header {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: #059669;
-  font-weight: 500;
-  margin-bottom: 4px;
-}
-
-.report-stats {
-  color: var(--b3-theme-on-surface);
-  display: flex;
-  gap: 6px;
 }
 
 .dialog-empty {
@@ -1279,34 +1041,6 @@ async function handleJumpToItemDoc(item: IDeletedItemRecord) {
   }
 }
 
-.btn-compact {
-  padding: 3px 8px;
-  font-size: 12px;
-}
-
-.doc-link-cell {
-  text-align: left;
-}
-
-.am-link-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 2px 6px;
-  border-radius: 4px;
-  background: var(--b3-theme-surface-lighter, rgba(128, 128, 128, 0.12));
-  border: 1px solid transparent;
-  color: var(--b3-theme-primary);
-  font-size: 11px;
-  cursor: pointer;
-  transition: all 0.15s ease;
-
-  &:hover {
-    background: var(--b3-theme-primary);
-    color: var(--b3-theme-on-primary, #fff);
-  }
-}
-
 .am-icon-btn {
   background: transparent;
   border: none;
@@ -1321,40 +1055,9 @@ async function handleJumpToItemDoc(item: IDeletedItemRecord) {
   }
 }
 
-.text-muted {
-  color: var(--b3-theme-on-surface);
-  opacity: 0.5;
-}
-
-.text-warning {
-  color: #d97706;
-}
-
-.text-danger {
-  color: #dc2626;
-}
-
 .text-danger-emphasis {
   color: var(--b3-theme-error, #ef4444);
   font-weight: bold;
-}
-
-.doc-jump-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  max-width: 150px;
-  line-height: 1.2;
-
-  .doc-icon {
-    flex-shrink: 0;
-  }
-
-  .doc-title-text {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
 }
 
 /* 显眼图标操作按钮体系（与资源浏览界面风格统一） */
@@ -1470,28 +1173,6 @@ async function handleJumpToItemDoc(item: IDeletedItemRecord) {
       background: color-mix(in srgb, var(--b3-theme-primary) 12%, transparent);
       transform: translateY(-1px);
     }
-  }
-}
-
-.file-name-inner {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  max-width: 100%;
-}
-
-.file-thumb-icon {
-  color: var(--b3-theme-primary);
-  flex-shrink: 0;
-  opacity: 0.85;
-}
-
-.file-name-cell.has-preview {
-  cursor: pointer;
-
-  &:hover .file-name-text {
-    color: var(--b3-theme-primary);
-    text-decoration: underline;
   }
 }
 
