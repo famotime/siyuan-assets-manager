@@ -75,7 +75,7 @@
 1. **Cleanup operations**: Physical file deletion and orphan cleanup are irreversible. Before executing them, the plugin always shows clear prompts with counts and sizes and asks for a second confirmation. Before any large-scale cleanup, make sure you have routine backups in place or SiYuan cloud snapshots enabled.
 2. **File rename operations**: When renaming, the plugin automatically validates illegal characters and automatically updates every document block across the workspace that references the asset. Manually naming asset files may conflict with SiYuan's automatic naming — please use this feature with care.
 3. **Deduplication & merge (normalization) operations**: Merging redirects all redundant references to the kept master file and deletes the remaining duplicates. Carefully review image details and file information in the side-by-side comparison view before merging.
-4. **Image secondary editing**: Original base images are safely isolated in the plugin's storage directory (​`/data/storage/petal/siyuan-assets-manager/originals/`) and are not affected by SiYuan's native cleanup. If all image blocks referencing a base image have been deleted, you can safely free the storage via "Stranded base image cleanup" in the management panel.
+4. **Image secondary editing**: Original base images are safely isolated in the plugin's storage directory (`/data/storage/petal/siyuan-assets-manager/originals/`) and are not affected by SiYuan's native cleanup. If all image blocks referencing a base image have been deleted, you can safely free the storage via "Stranded base image cleanup" in the management panel.
 
 ‍
 

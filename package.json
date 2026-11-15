@@ -1,7 +1,8 @@
 {
   "name": "siyuan-assets-manager",
-  "version": "1.2.3",
   "type": "module",
+  "version": "1.2.3",
+  "packageManager": "pnpm@10.18.3",
   "description": "Full lifecycle asset management for Siyuan Note, including image vector secondary editing, deduplication, and orphan cleanup.",
   "author": "Quincy Zou",
   "license": "MIT",
@@ -16,6 +17,8 @@
     "release:major": "node ./release.js --mode=major",
     "test": "vitest run",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
     "build": "vite build && node ./scripts/verify-package.mjs",
     "release:changelog": "node ./release.js --mode=changelog",
     "verify:package": "node ./scripts/verify-package.mjs",
@@ -39,6 +42,7 @@
     "eslint-plugin-perfectionist": "^4.2.0",
     "fast-glob": "^3.2.12",
     "jsdom": "^27.4.0",
+    "jszip": "^3.10.1",
     "minimist": "^1.2.8",
     "rollup-plugin-livereload": "^2.0.5",
     "sass": "^1.62.1",
@@ -47,8 +51,6 @@
     "vite": "^6.2.1",
     "vite-plugin-static-copy": "^2.2.0",
     "vite-plugin-zip-pack": "^1.0.5",
-    "vitest": "^4.1.9",
-    "jszip": "^3.10.1"
-  },
-  "packageManager": "pnpm@10.18.3"
+    "vitest": "^4.1.9"
+  }
 }

@@ -1,5 +1,4 @@
 import antfu from '@antfu/eslint-config'
-import perfectionist from 'eslint-plugin-perfectionist'
 
 export default antfu(
   {
@@ -81,6 +80,16 @@ export default antfu(
       'regexp/optimal-quantifier-concatenation': 'warn',
       'regexp/no-super-linear-backtracking': 'warn',
       'regexp/no-unused-capturing-group': 'warn',
+      // 资源引用匹配正则是正确性关键路径（见 AGENTS.md），结构级重构需专项：
+      // 相关 regexp 规则先降级为 warn，避免 lint 阻塞且不掩盖问题
+      'regexp/no-dupe-disjunctions': 'warn',
+      'regexp/no-trivially-nested-quantifier': 'warn',
+      'regexp/no-useless-non-capturing-group': 'warn',
+      'regexp/no-useless-escape': 'warn',
+
+      // 该规则的自动修复会把值导入错误合并进 import type（曾致运行时 import 崩坏），
+      // 在混合类型/值导入的本仓库不安全，禁用
+      'import/consistent-type-specifier-style': 'off',
 
       'style/comma-dangle': ['error', 'always-multiline'],
 
@@ -107,6 +116,8 @@ export default antfu(
       }],
       'vue/attribute-hyphenation': 'off',
       'vue/v-on-event-hyphenation': 'off',
+      // 全项目自定义事件刻意采用 kebab-case（与上两条口径一致），且模板断言依赖该形态
+      'vue/custom-event-name-casing': 'off',
 
       'vue/html-self-closing': 'off',
       'vue/multiline-html-element-content-newline': 'off',

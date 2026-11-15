@@ -118,3 +118,8 @@
 4. **VirtualAssetList / DocumentAssetGroupList 表现层重复**（行模板 ~90 行 + 样式 ~180 行）：核心逻辑已收敛干净，剩余为接线与表现层；若后续做 `AssetRow.vue` 子组件可一并收敛，需注意虚拟行高机制差异，单独立项评估。
 5. **canvas ref id 编解码契约**（`canvas:<path>:<id>` 分散在 canvas-asset/doc-jump 两模块无共享常量）：价值中等，可在下次触碰这两个模块时顺带抽 `makeCanvasRefId/parseCanvasRefId`。
 6. **次要零引用纯函数**（asset-list isImageAsset、asset-markdown escapeRegExp 等）：均有内部调用方，不处理。
+
+## 8. 2026-11-15 全库健诊后新增延后专项
+
+1. **sidecar 元数据按 basename 落盘的子目录冲突**（数据一致性，已拍板专项设计迁移）：storage/index.ts 的 normalizeMetadataFileName 用 `split('/').pop()` 只取 basename，`sub/a.png` 与 `other/a.png` 的二次编辑元数据会互相覆盖（normalizeOriginalStoragePath 与 saveOriginal 同样折叠）。v1.2.3 起支持多级路径，存量数据可能已受影响。专项内容：新命名方案（保留子目录路径摘要）+ 存量 sidecar 迁移 + 兼容测试。
+2. **逐引用串行写内核的并发化**（性能，已拍板留专项评估内核语义）：replaceAssetInBlocks / removeAssetFromBlocks 逐引用串行（每 ref 最多 4 次串行往返）、collectRefSnapshots 逐引用单查可合并 IN、AV/画布 JSON 扫描与 listAssetMetadata 可并发化。约束：同文档多块并发写内核的顺序语义与空块删除竞态需先评估；readDir 因内核按路径互斥并行收益有限。
