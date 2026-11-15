@@ -15,5 +15,6 @@ developer_docs/
 
 *.zip
 package.zip
+*.tsbuildinfo
 /.zcode/
 /docs/reference/
