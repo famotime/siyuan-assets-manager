@@ -254,8 +254,8 @@ export async function replaceAssetInBlocks(
   await flushQuietly('replaceAssetInBlocks');
 }
 
-/** 块 ID 存在性核查的单批数量（与 asset-catalog 的存在性核查保持一致，ID 均为内核安全字符集） */
-const BLOCK_EXISTENCE_CHUNK = 900
+/** 块 ID 分片 IN 查询单批数量（ID 均为内核安全字符集；asset-catalog 的存在性核查共用此值） */
+export const BLOCK_EXISTENCE_CHUNK = 900
 
 /**
  * 批量核查块 ID 在内核 blocks 表中的存在性，返回实际存在的 id 集合。
@@ -416,9 +416,11 @@ export async function removeAssetFromBlocks(
       }
     }
 
-    // 块属性 IAL 中的引用（正文列不含路径时唯一的存在形式）
+    // 块属性 IAL 中的引用（正文列不含路径时唯一的存在形式）。
+    // 与 replaceSingleBlockRef 的 !blocks 兜底契约一致：块在 SQLite 中查不到
+    // （如瞬时 SQL 失败）时也强制进入属性清理，防止留下指向已删除文件的悬挂属性引用
     const currentIal = blocks && blocks.length > 0 ? (blocks[0].ial || "") : "";
-    if (hasAssetIn(currentIal) || currentMarkdown) {
+    if (hasAssetIn(currentIal) || currentMarkdown || !blocks || blocks.length === 0) {
       await removeAssetFromBlockAttrs(ref.id, assetName);
     }
   }
@@ -569,11 +571,28 @@ export async function removeImageBlockReEditData(blockId: string): Promise<boole
 /**
  * 从 IAL 字符串中健壮地提取指定自定义属性值
  */
+// attrName 在生产中是固定常量，但本函数在 queryAllReEditableBlocks 里逐行调用，
+// 按属性名缓存正则，避免每行两次 new RegExp
+const IAL_ATTR_REGEX_CACHE = new Map<string, { regex: RegExp, entityRegex: RegExp }>()
+
+function getIalAttrRegexes(attrName: string): { regex: RegExp, entityRegex: RegExp } {
+  let cached = IAL_ATTR_REGEX_CACHE.get(attrName)
+  if (!cached) {
+    cached = {
+      // 1. 标准转义匹配 attr="((?:\\.|[^"\\])*)"
+      regex: new RegExp(`${attrName}="((?:\\\\.|[^"\\\\])*)"`),
+      // 2. HTML 实体转义格式匹配 (支持 &quot;, &#123;, &#34; 等形式)
+      entityRegex: new RegExp(`${attrName}="?((?:&quot;|&#123;|&amp;|&#34;).*?(?:&quot;|&#125;|&#34;))"?`),
+    }
+    IAL_ATTR_REGEX_CACHE.set(attrName, cached)
+  }
+  return cached
+}
+
 export function extractCustomAttrFromIal(ial: string, attrName: string): string | null {
   if (!ial) return null;
 
-  // 1. 标准转义匹配 attr="((?:\\.|[^"\\])*)"
-  const regex = new RegExp(`${attrName}="((?:\\\\.|[^"\\\\])*)"`);
+  const { regex, entityRegex } = getIalAttrRegexes(attrName);
   const match = ial.match(regex);
   if (match && match[1]) {
     let val = match[1];
@@ -582,7 +601,6 @@ export function extractCustomAttrFromIal(ial: string, attrName: string): string 
   }
 
   // 2. HTML 实体转义格式匹配 (支持 &quot;, &#123;, &#34; 等形式)
-  const entityRegex = new RegExp(`${attrName}="?((?:&quot;|&#123;|&amp;|&#34;).*?(?:&quot;|&#125;|&#34;))"?`);
   const entityMatch = ial.match(entityRegex);
   if (entityMatch && entityMatch[1]) {
     let val = entityMatch[1];
@@ -684,7 +702,11 @@ export async function batchQueryAssetsReferenceCounts(names: string[]): Promise<
     const rows = await sqlGuarded(
       `SELECT id, markdown, ial FROM blocks WHERE ${where} LIMIT 100000`,
     )
-    if (!Array.isArray(rows)) continue
+    if (!Array.isArray(rows)) {
+      // 内核返回非 0（非超时路径）：与上方契约一致，直接抛出中止清理，
+      // 静默当作 0 行会把"仍被引用"的候选误判为可删除
+      throw new Error('[siyuan-block] 批量引用核查 SQL 返回异常，中止本轮清理前置核查')
+    }
     for (const row of rows) {
       const rawNames = [
         ...extractAssetNamesFromMarkdown(row.markdown || ""),

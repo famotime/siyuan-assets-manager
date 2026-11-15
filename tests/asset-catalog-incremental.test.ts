@@ -88,6 +88,34 @@ describe('增量块引用校验 fetchCatalogBlockDelta', () => {
     expect(delta.removedIds.sort()).toEqual(['blk-cleared', 'blk-deleted'])
   })
 
+  it('主 SQL 返回 null（内核非 0 code）时整体抛错，保留快照与水位线', async () => {
+    sqlMock.mockImplementation(async (stmt: string) => {
+      if (stmt.includes('id IN')) return [{ id: 'blk-keep' }] as any
+      return null as any
+    })
+
+    const snapshotEntries = new Map<string, PreExtractedBlockEntry>([
+      ['blk-keep', entry('keep', ['keep.png'])],
+    ])
+
+    await expect(fetchCatalogBlockDelta(snapshotEntries, '20261001120000')).rejects.toThrow('主 SQL')
+  })
+
+  it('存在性核查分片返回 null 时抛错，不得把失败当作块已删除', async () => {
+    sqlMock.mockImplementation(async (stmt: string) => {
+      if (stmt.includes("updated >= '20261001120000'")) return []
+      if (stmt.includes("ial LIKE '%assets/%'")) return []
+      if (stmt.includes('id IN')) return null as any
+      return []
+    })
+
+    const snapshotEntries = new Map<string, PreExtractedBlockEntry>([
+      ['blk-keep', entry('keep', ['keep.png'])],
+    ])
+
+    await expect(fetchCatalogBlockDelta(snapshotEntries, '20261001120000')).rejects.toThrow('存在性核查')
+  })
+
   it('applyCatalogBlockDelta 就地替换与删除', () => {
     const entries = new Map([
       ['a', entry('a', ['x.png'])],

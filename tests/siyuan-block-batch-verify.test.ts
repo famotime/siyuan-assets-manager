@@ -64,4 +64,9 @@ describe('batchQueryAssetsReferenceCounts 清理前批量核查', () => {
     sqlMock.mockRejectedValue(new Error('kernel timeout'))
     await expect(batchQueryAssetsReferenceCounts(['a.png'])).rejects.toThrow('kernel timeout')
   })
+
+  it('SQL 返回 null（内核非 0 code）同样上抛，不得静默当作零引用', async () => {
+    sqlMock.mockResolvedValue(null as any)
+    await expect(batchQueryAssetsReferenceCounts(['a.png'])).rejects.toThrow('批量引用核查')
+  })
 })

@@ -219,6 +219,27 @@ describe('cleanup-workflow service', () => {
         })
       );
     });
+
+    it('original image deletion returning false is treated as failure: no success reporting and no deletion log', async () => {
+      vi.mocked(fileSystem.deleteOriginalImage).mockResolvedValueOnce(false);
+      const origAsset: AssetInfo = {
+        name: 'orig_photo.png',
+        size: 4096,
+        updated: Date.now(),
+        isDir: false,
+        references: [],
+        refCount: 0,
+        docCount: 0,
+        isReEditable: false,
+        isOriginal: true,
+        originalStoragePath: 'orig_photo.png',
+      };
+
+      const result = await executeSingleAssetDeletion(origAsset);
+
+      expect(result.success).toBe(false);
+      expect(deletionLogger.recordDeletionBatch).not.toHaveBeenCalled();
+    });
   });
 
   describe('executeBatchAssetsDeletion', () => {

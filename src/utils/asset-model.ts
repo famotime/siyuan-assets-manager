@@ -100,7 +100,7 @@ export function formatReadableDocPath(boxName: string, hpath?: string, fallbackP
 
 /**
  * 预提取后的引用块条目：rawAssetNames 是从 markdown+ial 中提取出的原始资源名
- * （未 decode、可能包含目录型引用，如 "assets/widget/"）。
+ * （未 decode、可能包含目录型引用，如 "widget/"，已剥去 assets/ 前缀）。
  * 快照与增量校验管线直接持有这类条目，避免每次载入都重跑全量正则提取。
  */
 export interface PreExtractedBlockEntry {
@@ -206,6 +206,9 @@ export function attachPreExtractedReferences(
         if (matchedAny) {
           continue
         }
+        // 目录型引用未命中任何资产：仅代表"目录下当前没有文件"，目录本身不是
+        // 可删除的丢失文件，不能穿透到下方 missing 兜底创建幻影条目（污染丢失列表）
+        continue
       }
 
       let targetAsset = assetsMap.get(canonicalName) || assetsMap.get(rawName)

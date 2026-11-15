@@ -260,6 +260,17 @@ describe('siyuan block asset updates', () => {
     expect(deleteBlockMock).toHaveBeenCalledWith('block-1')
   })
 
+  it('forces IAL attr cleanup when SQL fails (null) and kramdown yields nothing, like the replace path', async () => {
+    sqlMock.mockResolvedValue(null as any)
+    getBlockKramdownMock.mockResolvedValue(null as any)
+    getBlockAttrsMock.mockResolvedValue({ 'custom-data-assets': 'assets/old.png' })
+    setBlockAttrsMock.mockResolvedValue({} as any)
+
+    await removeAssetFromBlocks([ref('block-1')], 'old.png')
+
+    expect(setBlockAttrsMock).toHaveBeenCalledWith('block-1', { 'custom-data-assets': '' })
+  })
+
   // RF-001：仅含外链 URL 的块不是本地引用——不产生空写，更不能改坏外链
   it('leaves a block referencing only an external URL untouched', async () => {
     const externalOnly = '![x](https://cdn.example.com/assets/old.png) 参考 https://cdn.example.com/assets/old.png'

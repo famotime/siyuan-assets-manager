@@ -15,8 +15,6 @@ import {
 import { isImageAsset } from './asset-list'
 import { deleteCanvasAssetFile } from './canvas-asset'
 import {
-
-
   recordDeletionBatch,
 } from './deletion-logger'
 import {
@@ -32,7 +30,6 @@ import {
 } from './rollback-anchor'
 import { batchQueryAssetsReferenceCounts, captureAssetAttrSnapshots, removeAssetFromBlocks } from './siyuan-block'
 import {
-
   deleteAssetFile,
   isCanvasRef,
 } from './siyuan-db'
@@ -456,7 +453,16 @@ export async function executeSingleAssetDeletion(
         }
       } catch {}
 
-      await deleteOriginalImage(asset.originalStoragePath || asset.name)
+      // 与批量路径 deleteOriginalsBatch 一致：删除返回 false（未删除成功）时
+      // 不得上报成功、不写删除日志，否则回退/审计口径被污染
+      const ok = await deleteOriginalImage(asset.originalStoragePath || asset.name)
+      if (!ok) {
+        notify(t('cleanup.deleteOriginalFailedNotify'))
+        return {
+          success: false,
+          freedBytes: 0,
+        }
+      }
       notify(t('cleanup.originalDeletedNotify', { name: asset.name }))
 
       const destination: DeleteDestination = getDeleteDestination()

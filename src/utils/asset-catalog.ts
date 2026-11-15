@@ -17,7 +17,7 @@ import {
   log,
   warn,
 } from './logger'
-import { queryAllReEditableBlocks } from './siyuan-block'
+import { queryAllReEditableBlocks, BLOCK_EXISTENCE_CHUNK } from './siyuan-block'
 import {
   getNotebookMap,
   isIgnoredSystemAsset,
@@ -222,16 +222,19 @@ export async function fetchCatalogFiles(onPhase?: ScanPhaseReporter): Promise<Ca
   }
 
   const rawFiles = await listDataAssetsRecursively('/data/assets').catch(() => null)
-  if (!rawFiles || !Array.isArray(rawFiles) || rawFiles.length === 0) {
+  let files: any[] = Array.isArray(rawFiles) ? rawFiles : []
+  if (files.length === 0) {
+    // 本地递归枚举失败或为空：回退内核 readDir 探测目录可用性，结果直接复用，
+    // 不再对同一目录发起第二次内核枚举
     const fallbackFiles = await readDirGuarded('/data/assets').catch(() => null)
     if (!fallbackFiles || !Array.isArray(fallbackFiles)) {
       return { files: [], source: 'kernel', dirAvailable: false }
     }
+    files = fallbackFiles
   }
 
-  const files = (rawFiles && rawFiles.length > 0 ? rawFiles : await readDirGuarded('/data/assets').catch(() => [] as any[]))
-    .filter((f: any) => !isIgnoredSystemAsset(f.name) && !f.isDir)
-  return { files, source: 'kernel', dirAvailable: true }
+  const filtered = files.filter((f: any) => !isIgnoredSystemAsset(f.name) && !f.isDir)
+  return { files: filtered, source: 'kernel', dirAvailable: true }
 }
 
 /**
@@ -422,8 +425,8 @@ export interface CatalogBlockDelta {
   removedIds: string[]
 }
 
-/** 存在性核查的单批 ID 数量（字符串内插，ID 均为内核生成的安全字符集） */
-const EXISTENCE_CHECK_CHUNK = 900
+// 块 ID 分片单批数量与 siyuan-block 的存在性核查共用同一常量，避免魔法数字两处漂移
+const EXISTENCE_CHECK_CHUNK = BLOCK_EXISTENCE_CHUNK
 
 /**
  * 增量块引用校验：三路查询补齐上次扫描后的全部引用增删。
@@ -449,10 +452,15 @@ export async function fetchCatalogBlockDelta(
     sqlGuarded(`SELECT id, root_id, box, markdown, path, hpath, ial FROM blocks WHERE ial LIKE '%assets/%' LIMIT 1000000`),
   ])
 
-  for (const row of Array.isArray(updatedRows) ? updatedRows : []) {
+  // 与 fetchAllReferencingBlockEntries 的 degraded 口径不同：增量校验失败必须整体中止，
+  // 静默当作空结果会照常推进水位线，导致这批变更永久错过
+  if (!Array.isArray(updatedRows) || !Array.isArray(ialRows)) {
+    throw new Error('[asset-catalog] 增量校验主 SQL 查询失败，保留上次快照与水位线')
+  }
+  for (const row of updatedRows) {
     if (row && row.id) changedById.set(String(row.id), row)
   }
-  for (const row of Array.isArray(ialRows) ? ialRows : []) {
+  for (const row of ialRows) {
     if (row && row.id) changedById.set(String(row.id), row)
   }
 
@@ -478,13 +486,27 @@ export async function fetchCatalogBlockDelta(
   for (let i = 0; i < idsToCheck.length; i += EXISTENCE_CHECK_CHUNK) {
     chunks.push(idsToCheck.slice(i, i + EXISTENCE_CHECK_CHUNK))
   }
+  // 任一分片查询失败都视为本轮校验失败：查询失败绝不等于"块不存在"，
+  // 否则仍然存在的引用条目会被整体删除并随快照持久化，进而误开放清理/删除操作
+  let chunkFailed = false
   await mapWithConcurrency(chunks, 4, async (chunk) => {
     const quoted = chunk.map((id) => `'${id}'`).join(',')
     const rows = await sqlGuarded(`SELECT id FROM blocks WHERE id IN (${quoted})`)
-    for (const row of Array.isArray(rows) ? rows : []) {
+    if (!Array.isArray(rows)) {
+      chunkFailed = true
+      return
+    }
+    for (const row of rows) {
       if (row && row.id) found.add(String(row.id))
     }
+  }, {
+    onError: () => {
+      chunkFailed = true
+    },
   })
+  if (chunkFailed) {
+    throw new Error('[asset-catalog] 增量校验存在性核查失败，保留上次快照与水位线')
+  }
   for (const id of idsToCheck) {
     if (!found.has(id)) removedIdSet.add(id)
   }
