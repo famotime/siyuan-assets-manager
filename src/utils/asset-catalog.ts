@@ -188,24 +188,36 @@ export async function scanAgentSessionAssets(): Promise<Set<string>> {
  * 异步获取全量目录库存与装配模型（兼容入口：文件 + 引用两阶段一次性完成）。
  * 带短 TTL 内存缓存：插件重载、标签页重开等高频重复加载不再触发全量重扫。
  */
+// 在途扫描去重：缓存未命中时并发调用共享同一轮扫描 Promise。
+// 全量扫描 = 分钟级内核 SQL + 数万次 stat，两个并发调用方各自起扫是双倍重查询
+let inventoryFetchInFlight: Promise<CatalogInventory> | null = null
+
 export async function fetchCatalogInventory(): Promise<CatalogInventory> {
   const cached = getCachedCatalogInventory()
   if (cached) return cached
+  if (inventoryFetchInFlight) return inventoryFetchInFlight
 
-  const filesRes = await fetchCatalogFiles()
-  if (!filesRes.dirAvailable) {
-    return {
-      allAssets: [],
-      assetsMap: new Map(),
-      originalAssets: [],
-      orphanOriginals: [],
-      totalOrphanSize: 0,
+  inventoryFetchInFlight = (async () => {
+    const filesRes = await fetchCatalogFiles()
+    if (!filesRes.dirAvailable) {
+      return {
+        allAssets: [],
+        assetsMap: new Map(),
+        originalAssets: [],
+        orphanOriginals: [],
+        totalOrphanSize: 0,
+      }
     }
+    const refData = await fetchCatalogReferenceData()
+    const inventory = resolveCatalogInventory(filesRes.files, refData)
+    setCachedCatalogInventory(inventory)
+    return inventory
+  })()
+  try {
+    return await inventoryFetchInFlight
+  } finally {
+    inventoryFetchInFlight = null
   }
-  const refData = await fetchCatalogReferenceData()
-  const inventory = resolveCatalogInventory(filesRes.files, refData)
-  setCachedCatalogInventory(inventory)
-  return inventory
 }
 
 // **************************************** 两阶段扫描架构 ****************************************

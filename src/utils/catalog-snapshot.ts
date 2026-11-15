@@ -6,6 +6,7 @@
  * 上次扫描之后的全部增删。快照损坏/缺失时静默回退全量扫描。
  */
 import type { PreExtractedBlockEntry } from './siyuan-db'
+import { createWriteQueue } from './concurrency'
 import { warn } from './logger'
 import {
   blobToText,
@@ -205,15 +206,22 @@ export async function loadCatalogSnapshot(): Promise<CatalogSnapshot | null> {
  * 写入快照（后台调用；写失败不影响主流程，下次扫描会重写）。
  * 部分写入导致的损坏由读取侧的解析失败兜底。
  */
+// 快照写单飞：全量扫描成功与 stat 补全完成各会请求一次落盘，
+// 20MB+ 的序列化写并发交叠时完成顺序无保证（后完成者的旧内容覆盖新内容），
+// 链式串行保证按请求顺序落盘
+const serializeSnapshotWrite = createWriteQueue()
+
 export async function saveCatalogSnapshot(snapshot: CatalogSnapshot): Promise<boolean> {
-  try {
-    const json = JSON.stringify(serialize(snapshot))
-    await defaultStorage.write(CATALOG_SNAPSHOT_PATH, new Blob([json], { type: 'application/json' }))
-    return true
-  } catch (err) {
-    warn('[catalog-snapshot] 快照写入失败（不影响本次扫描结果）:', err)
-    return false
-  }
+  return serializeSnapshotWrite(async () => {
+    try {
+      const json = JSON.stringify(serialize(snapshot))
+      await defaultStorage.write(CATALOG_SNAPSHOT_PATH, new Blob([json], { type: 'application/json' }))
+      return true
+    } catch (err) {
+      warn('[catalog-snapshot] 快照写入失败（不影响本次扫描结果）:', err)
+      return false
+    }
+  })
 }
 
 // **************************************** stat 补全侧缓存 ****************************************
