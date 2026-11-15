@@ -12,6 +12,7 @@ import {
   pushMsg,
   sql,
 } from '../api'
+import { invalidateCatalogCache } from './asset-catalog'
 import { isImageAsset } from './asset-list'
 import {
   captureAttributeViewAssetCells,
@@ -580,6 +581,9 @@ export async function executeSingleAssetDeletion(
     const hasRefs = Boolean(asset.references && asset.references.length > 0 && !asset.isCanvasAsset)
     const item = buildAffectedDeletionRecord(asset, thumbnail, affectedBlockRecords, snippets, ialSnapshots, affectedViewCells)
     await recordDeletionSafely('single-delete', [item], asset.size || 0, hasRefs, '记录单文件删除批次失败')
+    // 删除改变了磁盘与引用状态：目录缓存作废（缓存失效下沉到工作流层，
+    // 不依赖 UI 层每个调用点都记得失效）
+    invalidateCatalogCache()
 
     return {
       success: true,
@@ -671,6 +675,8 @@ export async function executeBatchAssetsDeletion(
     }, '批量删除原始底图失败')
 
     await recordDeletionSafely('batch-delete', deletedRecords, freedBytes, hasAnyRollbackableRefs, '记录批量删除批次失败')
+    // 批量删除改变磁盘与引用状态：目录缓存作废（部分失败时同样需要）
+    invalidateCatalogCache()
 
     const parts: string[] = []
     if (deletedRegularCount > 0) parts.push(t('cleanup.countRegularPart', { n: deletedRegularCount }))
@@ -847,6 +853,8 @@ export async function executeUnifiedCleanup(
     }, '删除孤立底图失败')
 
     await recordDeletionSafely('orphan-cleanup', deletedRecords, freedBytes, false, '记录清理批次失败')
+    // 统一清理改变磁盘状态：目录缓存作废
+    invalidateCatalogCache()
 
     notify(t('cleanup.unifiedDoneNotify', {
       assetCount: deletedAssetsCount,

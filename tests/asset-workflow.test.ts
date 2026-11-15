@@ -284,4 +284,78 @@ describe('asset workflow', () => {
     )
     expect(result.references).toEqual([expect.objectContaining({ id: 'block-current' })])
   })
+  it('rename: 引用替换失败时补偿改回文件名（deleteOld=false）并重抛原错误', async () => {
+    const renameAssetFile = vi.fn()
+      .mockResolvedValueOnce(true)
+      .mockResolvedValueOnce(true)
+    const replaceAssetInBlocks = vi.fn().mockRejectedValue(new Error('replace boom'))
+    const deps: RenameWorkflowDeps = {
+      renameAssetFile,
+      replaceAssetInBlocks,
+      getImageBlockReEditData: vi.fn(),
+      setImageBlockReEditData: vi.fn(),
+      readAssetMetadata: vi.fn().mockResolvedValue(null),
+      saveAssetMetadata: vi.fn(),
+      deleteAssetMetadata: vi.fn(),
+    }
+
+    const asset: AssetInfo = {
+      name: 'old.png',
+      size: 100,
+      updated: Date.now(),
+      isDir: false,
+      references: [{
+        id: 'block-1',
+        root_id: 'doc-1',
+        box: '',
+        content: '',
+        markdown: '',
+        path: '',
+      }],
+      refCount: 1,
+      docCount: 1,
+      isReEditable: false,
+    }
+
+    await expect(executeRenameAssetWorkflow(
+      {
+        asset,
+        newNameInput: 'renamed',
+        onConfirmExtChange: async () => true,
+      },
+      deps,
+    )).rejects.toThrow('replace boom')
+
+    // 第一次物理改名成功，补偿调用把文件名改回去（不重复删除旧文件）
+    expect(renameAssetFile).toHaveBeenNthCalledWith(1, 'old.png', 'renamed.png', true)
+    expect(renameAssetFile).toHaveBeenNthCalledWith(2, 'renamed.png', 'old.png', false)
+  })
+
+  it('save-edited: 引用切换前失败时清理孤儿新文件并重抛', async () => {
+    const saveAssetFile = vi.fn().mockResolvedValue(undefined)
+    const getAssetInfoByName = vi.fn().mockRejectedValue(new Error('db down'))
+    const deleteAssetFile = vi.fn().mockResolvedValue(undefined)
+    const deps: SaveEditedWorkflowDeps = {
+      saveAssetFile,
+      getAssetInfoByName,
+      replaceAssetInBlocks: vi.fn(),
+      readAssetFile: vi.fn(),
+      saveOriginalImage: vi.fn(),
+      deleteAssetFile,
+      saveAssetMetadata: vi.fn(),
+      deleteAssetMetadata: vi.fn(),
+    }
+
+    await expect(executeSaveEditedAssetWorkflow(
+      {
+        oldName: 'foo.png',
+        dataUrl: 'data:image/png;base64,AAAA',
+      },
+      deps,
+    )).rejects.toThrow('db down')
+
+    expect(saveAssetFile).toHaveBeenCalledTimes(1)
+    // 孤儿新文件被清理（重试必然换名，不清理则永久失联）
+    expect(deleteAssetFile).toHaveBeenCalledWith(expect.stringContaining('foo_edited_'))
+  })
 })

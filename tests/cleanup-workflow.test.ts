@@ -11,6 +11,7 @@ import {
   vi,
 } from 'vitest'
 import * as api from '../src/api'
+import * as assetCatalog from '../src/utils/asset-catalog'
 import * as attributeView from '../src/utils/attribute-view'
 import {
   buildBatchDeleteConfirmMessage,
@@ -70,6 +71,10 @@ vi.mock('../src/utils/canvas-asset', () => ({
     globalAssetRefs: new Map(),
     orphanAssetDirs: [],
   })),
+}))
+
+vi.mock('../src/utils/asset-catalog', () => ({
+  invalidateCatalogCache: vi.fn(),
 }))
 
 vi.mock('../src/utils/deletion-logger', () => ({
@@ -524,6 +529,7 @@ describe('cleanup-workflow service', () => {
         vi.mocked(siyuanDb.deleteAssetFile).mockReset().mockResolvedValue(undefined)
         vi.mocked(deletionLogger.recordDeletionBatch).mockReset().mockResolvedValue(undefined)
         vi.mocked(api.pushMsg).mockReset().mockResolvedValue(undefined)
+        vi.mocked(assetCatalog.invalidateCatalogCache).mockReset()
       })
 
       function makeRegularAsset(name: string): AssetInfo {
@@ -584,6 +590,8 @@ describe('cleanup-workflow service', () => {
         // 两个条目都写入审计记录（失败项的回退凭据同样完整）
         const batch = vi.mocked(deletionLogger.recordDeletionBatch).mock.calls.at(-1)?.[0]
         expect(batch?.items.length).toBe(2)
+        // 缓存失效下沉：批量删除完成后必须作废目录缓存（部分失败同样需要）
+        expect(vi.mocked(assetCatalog.invalidateCatalogCache)).toHaveBeenCalled()
       })
 
       it('批删：锚点缓存在每个条目删除后失效（后续资产不得复用改动前的子块列表）', async () => {

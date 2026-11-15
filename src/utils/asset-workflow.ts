@@ -7,6 +7,7 @@ import {
   buildEditedAssetName,
   resolveRenameAssetName,
 } from './asset-actions'
+import { invalidateCatalogCache } from './asset-catalog'
 import {
   dataURLToBlob,
   deleteAssetFileRaw as defaultDeleteAssetFile,
@@ -105,72 +106,95 @@ export async function executeSaveEditedAssetWorkflow(
 
   // 1. 保存物理位图文件
   await saveAssetFile(blob, newName)
+  // 新文件落盘即改变库存：目录缓存作废（缓存失效下沉到工作流层，UI 层约定不可靠）
+  invalidateCatalogCache()
 
-  // 2. 异步获取旧图片的 AssetInfo 并联动更新引用
-  // 融合数据库扫描到的引用与当前操作的目标 blockId（规避内核 SQLite 异步索引延迟导致漏更新当前编辑块）
-  const assetRecord = await getAssetInfoByName(oldName)
-  const targetReferences: BlockRef[] = assetRecord?.references ? [...assetRecord.references] : []
-  // 保底：若数据库未检索出任何引用（如内核 SQLite 异步索引落库延迟），但明确传入了当前编辑块 blockId，则补充此块为目标引用
-  if (targetReferences.length === 0 && blockId) {
-    targetReferences.push({
-      id: blockId,
-      root_id: '',
-      box: '',
-      content: '',
-      markdown: '',
-      path: '',
-    })
-  }
-  if (targetReferences.length > 0) {
-    await replaceAssetInBlocks(targetReferences, oldName, newName)
-  }
-
-  // 3. 收集所有目标 Block ID
-  const targetBlockIds = new Set<string>()
-  if (blockId) {
-    targetBlockIds.add(blockId)
-  }
-  for (const ref of targetReferences) {
-    if (ref.id) {
-      targetBlockIds.add(ref.id)
-    }
-  }
-
-  // 4. 处理原始底图持久化与块自定义属性 custom-asset-reedit
+  // refsReplaced：引用是否已切换到新文件名。切换前任何一步失败都必须清理
+  // 孤儿新文件——重试会生成新时间戳文件名，残留文件将永久失联
+  let refsReplaced = false
+  // 后续步骤（删除旧文件提示、结果组装）需要的工作变量在 try 外声明
+  let targetReferences: BlockRef[] = []
+  let targetBlockIds = new Set<string>()
   let finalOriginalPath = originalStoragePath || ''
-  if (targetBlockIds.size > 0) {
-    if (!finalOriginalPath) {
-      try {
-        const originalBlob = await readAssetFile(oldName)
-        if (originalBlob) {
-          finalOriginalPath = await saveOriginalImage(originalBlob, oldName)
+  try {
+    // 2. 异步获取旧图片的 AssetInfo 并联动更新引用
+    // 融合数据库扫描到的引用与当前操作的目标 blockId（规避内核 SQLite 异步索引延迟导致漏更新当前编辑块）
+    const assetRecord = await getAssetInfoByName(oldName)
+    targetReferences = assetRecord?.references ? [...assetRecord.references] : []
+    // 保底：若数据库未检索出任何引用（如内核 SQLite 异步索引落库延迟），但明确传入了当前编辑块 blockId，则补充此块为目标引用
+    if (targetReferences.length === 0 && blockId) {
+      targetReferences.push({
+        id: blockId,
+        root_id: '',
+        box: '',
+        content: '',
+        markdown: '',
+        path: '',
+      })
+    }
+    if (targetReferences.length > 0) {
+      await replaceAssetInBlocks(targetReferences, oldName, newName)
+      refsReplaced = true
+    }
+
+    // 3. 收集所有目标 Block ID
+    targetBlockIds = new Set<string>()
+    if (blockId) {
+      targetBlockIds.add(blockId)
+    }
+    for (const ref of targetReferences) {
+      if (ref.id) {
+        targetBlockIds.add(ref.id)
+      }
+    }
+
+    // 4. 处理原始底图持久化与块自定义属性 custom-asset-reedit
+    finalOriginalPath = originalStoragePath || ''
+    if (targetBlockIds.size > 0) {
+      if (!finalOriginalPath) {
+        try {
+          const originalBlob = await readAssetFile(oldName)
+          if (originalBlob) {
+            finalOriginalPath = await saveOriginalImage(originalBlob, oldName)
+          }
+        } catch (origErr) {
+          error('[asset-workflow] 归档原始底图失败:', origErr)
         }
-      } catch (origErr) {
-        error('[asset-workflow] 归档原始底图失败:', origErr)
+      }
+
+      if (finalOriginalPath) {
+        const metadata: IAssetReEditMetadata = {
+          version: 1,
+          originalStoragePath: finalOriginalPath,
+          renderedAssetName: newName,
+          canvasSize: {
+            width: originalSize?.width || 800,
+            height: originalSize?.height || 600,
+          },
+          compressed: false,
+          vectorData: vectorData || { objects: [] },
+          updatedAt: Date.now(),
+        }
+
+        // 4.1 持久化到资产级 Sidecar 元数据（全局真理源，零块属性污染）
+        try {
+          await saveAssetMetadata(newName, metadata)
+        } catch (sidecarErr) {
+          error('[asset-workflow] 保存 Sidecar 元数据失败:', sidecarErr)
+        }
       }
     }
-
-    if (finalOriginalPath) {
-      const metadata: IAssetReEditMetadata = {
-        version: 1,
-        originalStoragePath: finalOriginalPath,
-        renderedAssetName: newName,
-        canvasSize: {
-          width: originalSize?.width || 800,
-          height: originalSize?.height || 600,
-        },
-        compressed: false,
-        vectorData: vectorData || { objects: [] },
-        updatedAt: Date.now(),
-      }
-
-      // 4.1 持久化到资产级 Sidecar 元数据（全局真理源，零块属性污染）
+  } catch (err) {
+    if (!refsReplaced) {
+      // 引用尚未切换：新文件是孤儿，清理之（引用已切换则文件在使用中，绝不清理）
       try {
-        await saveAssetMetadata(newName, metadata)
-      } catch (sidecarErr) {
-        error('[asset-workflow] 保存 Sidecar 元数据失败:', sidecarErr)
+        await deleteAssetFile(newName)
+        warn(`[asset-workflow] 保存编辑后续步骤失败，已清理孤儿新文件: ${newName}`)
+      } catch (cleanupErr) {
+        error(`[asset-workflow] 孤儿新文件清理失败，磁盘残留: ${newName}`, cleanupErr)
       }
     }
+    throw err
   }
 
   // 5. 询问是否删除旧图片
@@ -307,9 +331,29 @@ export async function executeRenameAssetWorkflow(
       reason: 'fileSystemError',
     }
   }
+  // 文件名已变：目录缓存作废（缓存失效下沉到工作流层）
+  invalidateCatalogCache()
 
   if (asset.references && asset.references.length > 0) {
-    await replaceAssetInBlocks(asset.references, oldName, newName)
+    // 物理改名成功后引用替换失败 = 旧名 missing 幻影 + 新名 0 引用孤儿的半完成态。
+    // 必须补偿：把文件名改回去（deleteOld=false，不重复删除），让整次重命名
+    // 回到"未发生"的可重试状态，而不是留下两份互相失联的文件
+    try {
+      await replaceAssetInBlocks(asset.references, oldName, newName)
+    } catch (replaceErr) {
+      let compensated = false
+      try {
+        compensated = await renameAssetFile(newName, oldName, false)
+      } catch (rollbackErr) {
+        warn(`[asset-workflow] 引用替换失败的文件名补偿也失败:`, rollbackErr)
+      }
+      if (!compensated) {
+        error(`[asset-workflow] 引用替换失败且文件名补偿失败，存在旧名 missing / 新名孤儿的半完成态: ${oldName} -> ${newName}`)
+      } else {
+        warn(`[asset-workflow] 引用替换失败，已把文件名补偿改回: ${newName} -> ${oldName}`)
+      }
+      throw replaceErr
+    }
 
     // 同步更新关联块 custom-asset-reedit 自定义属性中的 renderedAssetName
     for (const ref of asset.references) {

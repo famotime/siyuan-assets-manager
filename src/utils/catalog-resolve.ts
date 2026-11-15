@@ -179,21 +179,6 @@ export function resolveCatalogPipelineFromEntries(
     }
   }
 
-  // 1.2 PDF 标注伴生文件 (.pdf.sya) 联动拓扑保活
-  // 对齐思源官方 UnusedAssets: 只要母体 xxx.pdf 存在有效文档引用，其标注伴生文件 xxx.pdf.sya 自动保活，绝不能被当作孤儿误删
-  for (const [name, asset] of assetsMap.entries()) {
-    if (name.toLowerCase().endsWith('.pdf.sya')) {
-      asset.isCompanion = true
-      const parentPdfName = name.slice(0, -4)
-      const parentAsset = assetsMap.get(parentPdfName)
-      if (parentAsset && parentAsset.docCount > 0) {
-        asset.references = [...parentAsset.references]
-        asset.refCount = parentAsset.refCount
-        asset.docCount = parentAsset.docCount
-      }
-    }
-  }
-
   // 1.3 AI Agent 会话上下文中的资源保活
   if (agentAssets && agentAssets.size > 0) {
     for (const agentAssetName of agentAssets) {
@@ -227,6 +212,23 @@ export function resolveCatalogPipelineFromEntries(
         asset.refCount = asset.references.length
         const docIds = new Set(asset.references.map((r) => r.root_id))
         asset.docCount = docIds.size
+      }
+    }
+  }
+
+  // 1.2 PDF 标注伴生文件 (.pdf.sya) 联动拓扑保活
+  // 对齐思源官方 UnusedAssets: 只要母体 xxx.pdf 存在有效文档引用，其标注伴生文件 xxx.pdf.sya 自动保活，绝不能被当作孤儿误删。
+  // 注意顺序：必须在 1.3/1.3.1（AI 会话、画布全局引用）之后执行——母体 PDF 可能仅被画布或 AI 会话引用，
+  // 若本段先于这些引用源执行，母体 docCount 仍为 0，伴生文件拿不到引用会被误判孤儿而遭清理
+  for (const [name, asset] of assetsMap.entries()) {
+    if (name.toLowerCase().endsWith('.pdf.sya')) {
+      asset.isCompanion = true
+      const parentPdfName = name.slice(0, -4)
+      const parentAsset = assetsMap.get(parentPdfName)
+      if (parentAsset && parentAsset.docCount > 0) {
+        asset.references = [...parentAsset.references]
+        asset.refCount = parentAsset.refCount
+        asset.docCount = parentAsset.docCount
       }
     }
   }
