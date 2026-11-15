@@ -112,7 +112,7 @@ describe('siyuan kernel api facade (real implementation)', () => {
   })
 
   describe('putFile FormData assembly', () => {
-    it('appends path/isDir/second-precision modTime and the file payload', async () => {
+    it('appends path/isDir/millisecond-precision modTime and the file payload', async () => {
       fetchSyncPostMock.mockResolvedValue(kernelOk(null) as any)
       const blob = new Blob(['content'], { type: 'text/plain' })
 
@@ -124,8 +124,11 @@ describe('siyuan kernel api facade (real implementation)', () => {
       expect(form).toBeInstanceOf(FormData)
       expect(form.get('path')).toBe('data/assets/pic.png')
       expect(form.get('isDir')).toBe('false')
-      // 秒级时间戳（10 位数字），对齐内核 putFile 的 modTime 字段
-      expect(String(form.get('modTime'))).toMatch(/^\d{10}$/)
+      // 内核按毫秒解析 modTime（kernel/api/file.go millisecond2Time）；
+      // 传秒会让文件 mtime 落到 1970 年，污染依赖 mtime 的失效判定
+      const modTime = Number(form.get('modTime'))
+      expect(modTime).toBeGreaterThan(1e12)
+      expect(Math.abs(modTime - Date.now())).toBeLessThan(60_000)
       // jsdom 的 FormData.append 会把 Blob 规范化为 File，按内容大小断言
       const fileField = form.get('file') as File
       expect(fileField).toBeInstanceOf(File)

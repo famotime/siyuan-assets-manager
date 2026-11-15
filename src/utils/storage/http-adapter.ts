@@ -87,14 +87,21 @@ export class HttpStorageAdapter implements IStorageAdapter {
       log(`[HttpStorageAdapter] fetch putFile succeeded for ${absolutePath}`)
     } catch (apiErr) {
       error(`[HttpStorageAdapter] fetch putFile failed, fallback to putFile helper:`, apiErr)
-      await putFile(absolutePath, false, file)
+      const fallbackRes = await putFile(absolutePath, false, file)
+      // putFile 直接透传 fetchSyncPost 响应，code!=0 不抛错——必须显式校验，
+      // 否则两条路径都失败（路径非法/磁盘满/权限）时 write() 仍静默成功，文件丢失
+      if (!fallbackRes || fallbackRes.code !== 0) {
+        throw new Error(fallbackRes?.msg || `putFile fallback failed for ${absolutePath}`)
+      }
     }
   }
 
   async delete(absolutePath: string): Promise<boolean> {
     try {
-      await removeFile(absolutePath)
-      return true
+      // removeFile 经 request() 封装：内核返回 code!=0 时解析为 null 而非抛错，
+      // 因此不能把"未抛异常"当成功，必须检查返回值
+      const result = await removeFile(absolutePath)
+      return result !== null
     } catch (e) {
       error(`[HttpStorageAdapter] delete failed for ${absolutePath}:`, e)
       return false

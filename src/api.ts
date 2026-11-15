@@ -86,7 +86,9 @@ export async function putFile(
   const form = new FormData()
   form.append("path", path)
   form.append("isDir", isDir.toString())
-  form.append("modTime", Math.floor(Date.now() / 1000).toString())
+  // 内核 /api/file/putFile 以毫秒解析 modTime（kernel/api/file.go millisecond2Time），
+  // 此前传秒会让文件 mtime 落到 1970 年，污染所有依赖 mtime 的失效判定
+  form.append("modTime", Date.now().toString())
   if (file) {
     form.append("file", file)
   }

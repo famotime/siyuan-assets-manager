@@ -362,7 +362,7 @@ async function handleGlobalSaveEdited(payload: {
           })
         }
       } catch (domErr) {
-        warn('[App] 刷新页面图片 DOM 缓存失败:', domErr)
+        error('[App] 刷新页面图片 DOM 缓存失败:', domErr)
       }
 
       window.dispatchEvent(new CustomEvent('assets-manager-refresh', {
