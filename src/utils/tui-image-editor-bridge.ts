@@ -108,9 +108,9 @@ export function extractVectorDataFromTui(editorInstance: any): IVectorLayerData 
   }
 
   try {
-    const bgImage =
-      fabricCanvas.backgroundImage ||
-      (fabricCanvas.getObjects ? fabricCanvas.getObjects().find((obj: any) => obj.type === 'image' && obj === fabricCanvas.backgroundImage) : null);
+    // 仅排除真正的背景底图；用户手动贴入的 image 对象（sticker/icon）必须保留，
+    // 不能以"第一个 image 对象"作兜底，否则会误删用户图层
+    const bgImage = fabricCanvas.backgroundImage;
 
     const allObjects: any[] = fabricCanvas.getObjects ? fabricCanvas.getObjects() : [];
 
@@ -242,88 +242,102 @@ export async function applyVectorDataToTui(
       return obj;
     });
 
-    // 3. 批量实例化并注入画布
+    // 3. 批量实例化并注入画布。
+    // enlivenObjects 的回调是异步执行的：回调内抛错既不会走外层 catch 也不会
+    // reject 本 Promise（会永久悬挂调用方），因此整体包一层 try/catch 兜底 resolve(false)
     return await new Promise<boolean>((resolve) => {
+      const applyEnlivened = (enlivenedObjects: any[]) => {
+        const annotationMap = new Map<string, any[]>();
+
+        enlivenedObjects.forEach((obj) => {
+          // 确保恢复关键交互与样式属性
+          obj.set({
+            selectable: true,
+            evented: true,
+            hasControls: true,
+            hasBorders: true,
+            transparentCorners: false,
+            cornerSize: 8,
+            borderColor: '#007aff',
+            cornerColor: '#007aff',
+            hoverCursor: 'move',
+            lockMovementX: false,
+            lockMovementY: false,
+            lockRotation: false,
+            lockScalingX: false,
+            lockScalingY: false,
+          });
+
+          if (obj.type === 'i-text' || obj.type === 'text') {
+            obj.set({
+              editable: true,
+            });
+          }
+
+          fabricCanvas.add(obj);
+
+          // 关键：必须调用 setCoords 计算 Fabric 点击测试与控制器包围盒
+          if (typeof obj.setCoords === 'function') {
+            obj.setCoords();
+          }
+
+          // 注册到 TUI 的内部 graphics 管理器中
+          if (editorInstance._graphics && typeof editorInstance._graphics._addFabricObject === 'function') {
+            editorInstance._graphics._addFabricObject(obj);
+          }
+
+          // 收集具备 annotationId 的对象以便配对联动
+          if (obj.annotationId) {
+            if (!annotationMap.has(obj.annotationId)) {
+              annotationMap.set(obj.annotationId, []);
+            }
+            annotationMap.get(obj.annotationId)!.push(obj);
+          }
+        });
+
+        // 恢复 Annotation 序号与形状的双向关联
+        annotationMap.forEach((pair) => {
+          if (pair.length === 2) {
+            pair[0].relatedObj = pair[1];
+            pair[1].relatedObj = pair[0];
+          }
+        });
+
+        // 确保所有对象的碰撞包围盒均已重新校准
+        enlivenedObjects.forEach((obj) => {
+          if (typeof obj.setCoords === 'function') {
+            obj.setCoords();
+          }
+        });
+
+        // 确保停止任何阻碍选取的绘制模式，使 Canvas 进入自由选中与交互状态
+        if (typeof editorInstance.stopDrawingMode === 'function') {
+          editorInstance.stopDrawingMode();
+        }
+
+        fabricCanvas.selection = true;
+        fabricCanvas.skipTargetFind = false;
+
+        if (typeof fabricCanvas.discardActiveObject === 'function') {
+          fabricCanvas.discardActiveObject();
+        }
+        fabricCanvas.renderAll();
+        log(`[tui-bridge] 成功还原 ${enlivenedObjects.length} 个矢量对象并重绘画布`);
+      };
+
       fabricLib.util.enlivenObjects(
         safeObjects,
         (enlivenedObjects: any[]) => {
-          const annotationMap = new Map<string, any[]>();
-
-          enlivenedObjects.forEach((obj) => {
-            // 确保恢复关键交互与样式属性
-            obj.set({
-              selectable: true,
-              evented: true,
-              hasControls: true,
-              hasBorders: true,
-              transparentCorners: false,
-              cornerSize: 8,
-              borderColor: '#007aff',
-              cornerColor: '#007aff',
-              hoverCursor: 'move',
-              lockMovementX: false,
-              lockMovementY: false,
-              lockRotation: false,
-              lockScalingX: false,
-              lockScalingY: false,
-            });
-
-            if (obj.type === 'i-text' || obj.type === 'text') {
-              obj.set({
-                editable: true,
-              });
+          try {
+            if (!Array.isArray(enlivenedObjects)) {
+              throw new Error('enlivenObjects 回调未返回对象数组');
             }
-
-            fabricCanvas.add(obj);
-
-            // 关键：必须调用 setCoords 计算 Fabric 点击测试与控制器包围盒
-            if (typeof obj.setCoords === 'function') {
-              obj.setCoords();
-            }
-
-            // 注册到 TUI 的内部 graphics 管理器中
-            if (editorInstance._graphics && typeof editorInstance._graphics._addFabricObject === 'function') {
-              editorInstance._graphics._addFabricObject(obj);
-            }
-
-            // 收集具备 annotationId 的对象以便配对联动
-            if (obj.annotationId) {
-              if (!annotationMap.has(obj.annotationId)) {
-                annotationMap.set(obj.annotationId, []);
-              }
-              annotationMap.get(obj.annotationId)!.push(obj);
-            }
-          });
-
-          // 恢复 Annotation 序号与形状的双向关联
-          annotationMap.forEach((pair) => {
-            if (pair.length === 2) {
-              pair[0].relatedObj = pair[1];
-              pair[1].relatedObj = pair[0];
-            }
-          });
-
-          // 确保所有对象的碰撞包围盒均已重新校准
-          enlivenedObjects.forEach((obj) => {
-            if (typeof obj.setCoords === 'function') {
-              obj.setCoords();
-            }
-          });
-
-          // 确保停止任何阻碍选取的绘制模式，使 Canvas 进入自由选中与交互状态
-          if (typeof editorInstance.stopDrawingMode === 'function') {
-            editorInstance.stopDrawingMode();
+            applyEnlivened(enlivenedObjects);
+            resolve(true);
+          } catch (cbErr) {
+            error('[tui-bridge] 还原矢量图层回调执行失败:', cbErr);
+            resolve(false);
           }
-
-          fabricCanvas.selection = true;
-          fabricCanvas.skipTargetFind = false;
-
-          if (typeof fabricCanvas.discardActiveObject === 'function') {
-            fabricCanvas.discardActiveObject();
-          }
-          fabricCanvas.renderAll();
-          log(`[tui-bridge] 成功还原 ${enlivenedObjects.length} 个矢量对象并重绘画布`);
-          resolve(true);
         },
         null,
       );

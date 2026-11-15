@@ -1,5 +1,6 @@
 import { readAssetFile } from './file-system';
 import type { AssetInfo } from './siyuan-db';
+import { SYSTEM_PROTECTED_ASSETS } from './asset-model';
 import { usePlugin } from './plugin-context';
 import { t } from '@/i18n';
 import {
@@ -16,7 +17,6 @@ import { mapWithConcurrency, normalizeConcurrency } from './concurrency';
 export {
   IMAGE_EXTENSIONS,
   isImageFile,
-  blobToArrayBuffer,
   computeFileHash,
   computeDHashFromGrayscale,
   computeImageDHash,
@@ -101,6 +101,9 @@ export function groupBySize(assets: AssetInfo[]): Map<number, AssetInfo[]> {
   const sizeMap = new Map<number, AssetInfo[]>();
   for (const asset of assets) {
     if (asset.isDir || asset.isOriginal) continue;
+    // 内核系统关键保留文件（ocr-texts.json 等）绝不进入去重候选池：
+    // 否则理论上可与同字节数文件成组，归一化时经无保护deleteAsset删除
+    if (SYSTEM_PROTECTED_ASSETS.has(asset.name)) continue;
     const size = asset.size || 0;
     if (size <= 0) continue; // 忽略无效或空文件
 
@@ -415,7 +418,6 @@ export async function scanDuplicates(
     message: t('scan.hashingStartMessage', { n: candidateAssets.length }),
   });
 
-  const assetHashMap = new Map<string, string>(); // assetName -> sha256
   const exactClusters = new Map<string, AssetInfo[]>(); // hash -> assets
 
   const hashResults = await mapWithConcurrency(
@@ -431,13 +433,17 @@ export async function scanDuplicates(
         const blob = await readAssetFile(asset.name);
         if (blob) {
           const hash = await computeFileHash(blob);
-          // 失效条目整体替换，绝不合并旧字段：文件内容已变，
-          // 旧的 sha256/dHash 全部作废，合并会留下陈旧值
-          fingerprints.entries[asset.name] = {
-            size: asset.size,
-            updated: asset.updated,
-            sha256: hash,
-          };
+          // 无有效缓存（文件已变或首次扫描）：整体替换，绝不合并旧字段，
+          // 否则留下陈旧的 sha256/dHash；
+          // 有有效缓存但缺 sha256（此前只算过 dHash）：内容未变，合并保住已有字段，
+          // 避免阶段三被迫重新解码整图重算 dHash
+          fingerprints.entries[asset.name] = cached
+            ? { ...cached, size: asset.size, updated: asset.updated, sha256: hash }
+            : {
+              size: asset.size,
+              updated: asset.updated,
+              sha256: hash,
+            };
           computed++;
           return { asset, hash };
         }
@@ -464,7 +470,6 @@ export async function scanDuplicates(
   // 池中止时未认领的位置是空洞，出错的位置是 undefined，两者均由 !item 跳过。
   for (const item of hashResults) {
     if (!item) continue;
-    assetHashMap.set(item.asset.name, item.hash);
     if (!exactClusters.has(item.hash)) {
       exactClusters.set(item.hash, []);
     }

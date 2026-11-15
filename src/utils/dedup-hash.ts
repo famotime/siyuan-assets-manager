@@ -24,17 +24,12 @@ export async function blobToArrayBuffer(blob: Blob): Promise<ArrayBuffer> {
     const bytes = await (blob as any).bytes();
     return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
   }
-  if (typeof (blob as any).text === 'function') {
-    try {
-      const text = await (blob as any).text();
-      const encoder = new TextEncoder();
-      const u8 = encoder.encode(text);
-      return u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.byteLength);
-    } catch (e) {}
-  }
-  return new Promise((resolve) => {
+  // 注意：绝不能兜底 blob.text()——按 UTF-8 解码再编码会改变二进制内容，
+  // 算出的哈希将静默偏离真实文件，产生错误的"精确重复"判定；
+  // 环境缺失原始字节读取能力时宁可让上层显式失败
+  return new Promise((resolve, reject) => {
     if (typeof FileReader === 'undefined') {
-      resolve(new ArrayBuffer(0));
+      reject(new Error('[dedup-hash] 当前环境无法读取 Blob 原始字节'));
       return;
     }
     const reader = new FileReader();
@@ -43,7 +38,7 @@ export async function blobToArrayBuffer(blob: Blob): Promise<ArrayBuffer> {
       resolve(res as ArrayBuffer);
     };
     reader.onerror = () => {
-      resolve(new ArrayBuffer(0));
+      reject(new Error('[dedup-hash] FileReader 读取 Blob 失败'));
     };
     reader.readAsArrayBuffer(blob);
   });

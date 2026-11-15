@@ -144,15 +144,10 @@ export async function setDeletionHistoryLimit(limit: number): Promise<number> {
     const plugin = usePlugin() as unknown as PluginWithSettings | null;
     if (plugin) {
       if (!plugin.settings) {
-        plugin.settings = {
-          promptOnDeleteOriginal: false,
-          enableLogging: false,
-          openInTab: false,
-          imageEditorTools: [],
-          deletionHistoryLimit: safeLimit,
-          dedupHashConcurrency: 0,
-          dedupDecodeConcurrency: 0,
-        };
+        // 极端兜底：settings 缺失时只写入本次要改的字段，不臆造其余默认值——
+        // 此前在此硬编码的 promptOnDeleteOriginal/openInTab/imageEditorTools 等
+        // 与 index.ts 的真实默认值互相矛盾（尤其 imageEditorTools: [] 会让编辑器无工具可用）
+        plugin.settings = { deletionHistoryLimit: safeLimit } as PluginWithSettings['settings'];
       }
       plugin.settings.deletionHistoryLimit = safeLimit;
       if (typeof plugin.saveData === 'function') {
