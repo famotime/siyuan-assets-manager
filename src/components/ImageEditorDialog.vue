@@ -54,6 +54,7 @@
           <button
             class="am-dialog__close b3-tooltips b3-tooltips__sw"
             :aria-label="t('editor.closeWindowEsc')"
+            :disabled="isSaving"
             @click="close"
           >
             <svg
@@ -107,6 +108,7 @@
           class="am-btn am-btn--ghost b3-tooltips b3-tooltips__n"
           style="display: inline-flex; align-items: center; gap: 4px;"
           :aria-label="t('editor.cancelEditAria')"
+          :disabled="isSaving"
           @click="close"
         >
           <X
@@ -119,6 +121,7 @@
           class="am-btn am-btn--primary b3-tooltips b3-tooltips__n"
           style="display: inline-flex; align-items: center; gap: 4px;"
           :aria-label="t('editor.saveAria')"
+          :disabled="isSaving"
           @click="save"
         >
           <Check
@@ -202,6 +205,15 @@ const emit = defineEmits(['update:visible', 'save-edited'])
 
 const tuiEditorContainer = ref<HTMLElement | null>(null)
 let editorInstance: any = null
+// 打开会话代次：关闭/重开都递增；打开链上的异步续体（元数据解析、底图读取、
+// img.onload/onerror）凭代次校验自身是否仍然有效——否则快速关开时旧资产的
+// 底图/矢量图层/二次编辑谱系会注入新资产的编辑器
+let openSessionToken = 0
+// 当前打开链创建的 Blob ObjectURL：关闭时必须 revoke（否则每次打开泄漏一个位图 URL）
+let activeObjectUrl: string | null = null
+// 保存进行中标志：导出流水线使用 editorInstance，期间关闭/重开会产生
+// 半销毁画布导出或双发 save-edited
+const isSaving = ref(false)
 
 const dialogWidth = ref('900px')
 const dialogHeight = ref('600px')
@@ -223,6 +235,13 @@ function handleKeyDown(e: KeyboardEvent) {
 
   // 按 Esc 键退出图片编辑器（如果在文本编辑状态，先退出文本编辑）
   if (e.key === 'Escape') {
+    if (isSaving.value) {
+      // 保存进行中不可关闭：导出流水线仍在使用编辑器实例，中途销毁会丢失导出数据
+      e.preventDefault()
+      e.stopPropagation()
+      e.stopImmediatePropagation()
+      return
+    }
     const canvas = getFabricCanvasFromTui(editorInstance)
     const activeObj = canvas?.getActiveObject ? canvas.getActiveObject() : null
     if (activeObj && activeObj.isEditing && typeof activeObj.exitEditing === 'function') {
@@ -279,6 +298,7 @@ function teardownEditorChrome() {
 
 watch(() => props.visible, async (newVal) => {
   if (newVal && props.assetName) {
+    const token = ++openSessionToken
     // 进入编辑器界面：立即锁定宿主滚动、清理并隔离可能存在的 TUI SVG 节点，重置视口
     lockHostScroll()
     cleanTuiSvgArtifacts()
@@ -310,6 +330,8 @@ watch(() => props.visible, async (newVal) => {
       },
       getBlockReEditData: getImageBlockReEditData,
     })
+    // 打开链已被新会话顶替（快速关开）：丢弃本次解析结果，绝不写会话状态
+    if (token !== openSessionToken) return
 
     // 3. 加载二次编辑底图
     if (meta) {
@@ -322,21 +344,25 @@ watch(() => props.visible, async (newVal) => {
       if (!imageBlob) {
         warn(`[ImageEditorDialog] 未能从隔离目录读取底图 ${meta.originalStoragePath}，尝试降级读取当前 assets`)
       }
+      if (token !== openSessionToken) return
     }
 
     // 2. 如果不是二次编辑模式或读取隔离底图失败，读取当前 assets 图片
     if (!imageBlob) {
       imageBlob = await readAssetFile(props.assetName)
+      if (token !== openSessionToken) return
     }
 
     if (imageBlob) {
-      initialUrl = URL.createObjectURL(imageBlob)
+      activeObjectUrl = URL.createObjectURL(imageBlob)
+      initialUrl = activeObjectUrl
     } else {
       initialUrl = `/assets/${props.assetName}`
     }
 
     const img = new Image()
     img.onload = async () => {
+      if (token !== openSessionToken) return
       originalSize.value = {
         width: img.width,
         height: img.height,
@@ -347,9 +373,11 @@ watch(() => props.visible, async (newVal) => {
       dialogHeight.value = `${dialogSize.height}px`
 
       await nextTick()
+      if (token !== openSessionToken) return
       cleanTuiSvgArtifacts()
       resetHostViewport()
       initEditor(initialUrl, async () => {
+        if (token !== openSessionToken) return
         cleanTuiSvgArtifacts()
         resetHostViewport()
         // 如果有二次编辑矢量图层，在编辑器底图完全就绪后注入恢复
@@ -362,27 +390,39 @@ watch(() => props.visible, async (newVal) => {
       })
     }
     img.onerror = async () => {
+      if (token !== openSessionToken) return
       await nextTick()
+      if (token !== openSessionToken) return
       cleanTuiSvgArtifacts()
       resetHostViewport()
       initEditor(initialUrl)
     }
     img.src = initialUrl
   } else {
+    openSessionToken++
     window.removeEventListener('keydown', handleKeyDown, true)
     if (editorInstance) {
       editorInstance.destroy()
       editorInstance = null
+    }
+    if (activeObjectUrl) {
+      URL.revokeObjectURL(activeObjectUrl)
+      activeObjectUrl = null
     }
     teardownEditorChrome()
   }
 })
 
 onUnmounted(() => {
+  openSessionToken++
   window.removeEventListener('keydown', handleKeyDown, true)
   if (editorInstance) {
     editorInstance.destroy()
     editorInstance = null
+  }
+  if (activeObjectUrl) {
+    URL.revokeObjectURL(activeObjectUrl)
+    activeObjectUrl = null
   }
   teardownEditorChrome()
 })
@@ -544,29 +584,35 @@ async function save() {
     warn("save clicked but editorInstance is null")
     return
   }
-  log("save clicked, export starting...")
+  if (isSaving.value) return
+  isSaving.value = true
   try {
-    const {
-      dataUrl,
-      vectorData,
-    } = await prepareCanvasExport(editorInstance, originalSize.value)
-
-    emit('save-edited', buildSaveEditedPayload(dataUrl, vectorData))
-    close()
-  } catch (e) {
-    error("Failed during save resolution adjustment", e)
+    log("save clicked, export starting...")
     try {
-      if (typeof editorInstance.stopDrawingMode === 'function') {
-        editorInstance.stopDrawingMode()
-      }
-      let rawDataUrl = editorInstance.toDataURL ? editorInstance.toDataURL() : ''
-      rawDataUrl = await trimAndScaleDataUrl(rawDataUrl, originalSize.value)
-      const vectorData = extractVectorDataFromTui(editorInstance)
-      emit('save-edited', buildSaveEditedPayload(rawDataUrl, vectorData))
+      const {
+        dataUrl,
+        vectorData,
+      } = await prepareCanvasExport(editorInstance, originalSize.value)
+
+      emit('save-edited', buildSaveEditedPayload(dataUrl, vectorData))
       close()
-    } catch (err) {
-      error("Fatal error saving image", err)
+    } catch (e) {
+      error("Failed during save resolution adjustment", e)
+      try {
+        if (typeof editorInstance.stopDrawingMode === 'function') {
+          editorInstance.stopDrawingMode()
+        }
+        let rawDataUrl = editorInstance.toDataURL ? editorInstance.toDataURL() : ''
+        rawDataUrl = await trimAndScaleDataUrl(rawDataUrl, originalSize.value)
+        const vectorData = extractVectorDataFromTui(editorInstance)
+        emit('save-edited', buildSaveEditedPayload(rawDataUrl, vectorData))
+        close()
+      } catch (err) {
+        error("Fatal error saving image", err)
+      }
     }
+  } finally {
+    isSaving.value = false
   }
 }
 </script>

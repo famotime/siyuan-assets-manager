@@ -98,7 +98,10 @@ function cancel() {
 function handleKeydown(e: KeyboardEvent) {
   if (e.key === 'Escape' && confirmState.value.visible) {
     e.preventDefault()
-    e.stopPropagation()
+    // stopImmediatePropagation：编辑器/历史弹窗等在 window 上也注册了捕获级
+    // Esc 监听，stopPropagation 拦不住同一节点的其他监听器——
+    // 否则取消确认框的同时整个编辑器/弹窗也被关闭，编辑内容丢失
+    e.stopImmediatePropagation()
     cancel()
   }
 }

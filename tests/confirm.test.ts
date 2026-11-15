@@ -13,6 +13,7 @@ import {
 } from 'vue'
 import ConfirmDialog from '../src/components/ConfirmDialog.vue'
 import {
+  cancelAllPendingConfirms,
   closeConfirm,
   confirmState,
   showConfirm,
@@ -23,8 +24,8 @@ describe('confirmDialog and showConfirm workflow', () => {
   let mountContainer: HTMLDivElement
 
   beforeEach(() => {
-    // 重置状态
-    closeConfirm(false)
+    // 重置状态（含队列化后的待决队列）
+    cancelAllPendingConfirms()
 
     // 创建挂载宿主容器
     mountContainer = document.createElement('div')
@@ -36,7 +37,7 @@ describe('confirmDialog and showConfirm workflow', () => {
   })
 
   afterEach(() => {
-    closeConfirm(false)
+    cancelAllPendingConfirms()
     app?.unmount()
     mountContainer.remove()
     // 清理可能残留的 body 直属弹窗节点
@@ -157,5 +158,82 @@ describe('confirmDialog and showConfirm workflow', () => {
 
     await nextTick()
     expect(document.body.querySelector('.am-confirm-dialog-overlay')).toBeNull()
+  })
+  it('并发 showConfirm 进入队列：先到者不被覆盖，依次按序应答', async () => {
+    const first = showConfirm({ message: '第一问' })
+    const second = showConfirm({ message: '第二问' })
+    await nextTick()
+
+    // 先到者仍然待决（旧实现中会被覆盖为永久悬挂）
+    expect(confirmState.value.visible).toBe(true)
+    expect(confirmState.value.options.message).toBe('第一问')
+    let firstResult: boolean | undefined
+    let secondResult: boolean | undefined
+    first.then((v) => {
+      firstResult = v
+    })
+    second.then((v) => {
+      secondResult = v
+    })
+
+    closeConfirm(true)
+    await nextTick()
+    expect(firstResult).toBe(true)
+    // 队列中的第二问自动出列展示
+    expect(confirmState.value.visible).toBe(true)
+    expect(confirmState.value.options.message).toBe('第二问')
+
+    closeConfirm(false)
+    await nextTick()
+    expect(firstResult).toBe(true)
+    expect(secondResult).toBe(false)
+    expect(confirmState.value.visible).toBe(false)
+  })
+
+  it('closeConfirm 在无待决确认时为空操作，不产生错配应答', async () => {
+    closeConfirm(true)
+    expect(confirmState.value.visible).toBe(false)
+
+    const pending = showConfirm({ message: '唯一一问' })
+    let resolved: boolean | undefined
+    pending.then((v) => {
+      resolved = v
+    })
+    closeConfirm(true)
+    await nextTick()
+    expect(resolved).toBe(true)
+    // 重复关闭不再二次 settle / 复活
+    closeConfirm(false)
+    await nextTick()
+    expect(confirmState.value.visible).toBe(false)
+  })
+
+  it('cancelAllPendingConfirms 以 false 结算当前与队列中的全部等待者', async () => {
+    const first = showConfirm({ message: 'A' })
+    const second = showConfirm({ message: 'B' })
+    const third = showConfirm({ message: 'C' })
+
+    const results: Array<boolean | undefined> = [undefined, undefined, undefined]
+    first.then((v) => {
+      results[0] = v
+    })
+    second.then((v) => {
+      results[1] = v
+    })
+    third.then((v) => {
+      results[2] = v
+    })
+
+    cancelAllPendingConfirms()
+    await nextTick()
+    expect(results).toEqual([false, false, false])
+    expect(confirmState.value.visible).toBe(false)
+    // 冲刷后可正常开启新的确认
+    const fresh = showConfirm({ message: '新问题' })
+    await nextTick()
+    expect(confirmState.value.visible).toBe(true)
+    expect(confirmState.value.options.message).toBe('新问题')
+    closeConfirm(true)
+    await expect(fresh).resolves.toBe(true)
   })
 })
