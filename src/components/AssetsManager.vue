@@ -608,6 +608,9 @@ const props = withDefaults(
 // 元素属性的就地变更由变更方显式 triggerRef 通知；数组整体替换天然触发。
 const assets = shallowRef<AssetInfo[]>([])
 const loading = ref(false)
+// 删除/清理类破坏性操作互斥位：单删/批量删/综合清理三个入口共用，
+// 防止确认弹窗打开期间再按 Delete 或点按钮造成两个删除流程并发执行
+const deletionBusy = ref(false)
 // 引用关系分析是否仍在后台进行（期间列表仅含文件信息，清理/删除类操作被禁用）
 const refsPending = ref(false)
 // 列表当前展示的引用关系来自持久化快照（秒开渲染）：
@@ -756,9 +759,9 @@ function handleCategoryClick(cat: AssetCategory) {
   }
 }
 
-// 视图模式与持久化偏好
+// 视图模式与持久化偏好（读取时白名单校验：脏值会使模板 v-if/v-else-if 全不命中，主内容区整体空白）
 const VIEW_MODE_STORAGE_KEY = 'siyuan-assets-manager-view-mode'
-const viewMode = ref<'flat' | 'doc'>((localStorage.getItem(VIEW_MODE_STORAGE_KEY) as 'flat' | 'doc') || 'flat')
+const viewMode = ref<'flat' | 'doc'>(localStorage.getItem(VIEW_MODE_STORAGE_KEY) === 'doc' ? 'doc' : 'flat')
 
 function setViewMode(mode: 'flat' | 'doc') {
   viewMode.value = mode
@@ -813,6 +816,9 @@ const mouseY = ref(0)
 let previewTimeout: number | null = null
 let previewBlobUrl: string | null = null
 let hideTimeout: number | null = null
+// 预览代次令牌：cleanup 与新一轮 show 都会递增；异步取图（await）的续体凭令牌判断
+// 自己是否仍是当前预览，防止"鼠标已离开仍弹出预览"的幽灵状态与 ObjectURL 泄漏
+let previewToken = 0
 function handleSelectionChange(nextSet: Set<string>) {
   selectedNames.value = nextSet
 }
@@ -822,6 +828,8 @@ function clearSelection() {
 }
 
 function cleanupPreview() {
+  // 令牌失效：所有在途的异步取图续体随即作废
+  previewToken++
   if (previewBlobUrl) {
     URL.revokeObjectURL(previewBlobUrl)
     previewBlobUrl = null
@@ -865,21 +873,24 @@ async function handleShowPreview(payload: { event: MouseEvent, asset: AssetInfo,
   const isVid = isPlayableVideoAsset(asset.name)
   const isAud = isPlayableAudioAsset(asset.name)
 
-  if (asset.isMissing || (!isImg && !isVid && !isAud)) return
-
-  // 取消任何待处理的隐藏与老定时器
+  // 先取消上一轮的隐藏与 show 定时器，再做能力早退判断：
+  // 否则快速滑过缺失资源时，上一轮 250ms 定时器照常触发，弹出的是上一张图的预览
   cancelHidePreview()
   if (previewTimeout) {
     clearTimeout(previewTimeout)
     previewTimeout = null
   }
 
+  if (asset.isMissing || (!isImg && !isVid && !isAud)) return
+
   mouseX.value = event.clientX
   mouseY.value = event.clientY
 
   previewTimeout = window.setTimeout(async () => {
-    // 切换预览前彻底清理上一个媒体元素
+    // 切换预览前彻底清理上一个媒体元素；cleanup 会递增令牌，
+    // 因此本轮身份必须在 cleanup 之后认领
     cleanupPreview()
+    const token = previewToken
     previewAsset.value = asset
 
     if (isVid) {
@@ -898,6 +909,7 @@ async function handleShowPreview(payload: { event: MouseEvent, asset: AssetInfo,
         } else {
           try {
             const blob = await readOriginalImage(asset.originalStoragePath || asset.name)
+            if (token !== previewToken) return
             if (blob) {
               previewBlobUrl = URL.createObjectURL(blob)
               previewUrl.value = previewBlobUrl
@@ -911,6 +923,7 @@ async function handleShowPreview(payload: { event: MouseEvent, asset: AssetInfo,
           try {
             const targetPath = asset.canvasAssetStoragePath || asset.name
             const blob = await defaultStorage.read(targetPath)
+            if (token !== previewToken) return
             if (blob) {
               previewBlobUrl = URL.createObjectURL(blob)
               previewUrl.value = previewBlobUrl
@@ -922,6 +935,7 @@ async function handleShowPreview(payload: { event: MouseEvent, asset: AssetInfo,
         previewUrl.value = `/assets/${asset.name}${versionQuery}`
       }
     }
+    if (token !== previewToken) return
     positionPreview(mouseX.value, mouseY.value)
   }, 250)
 }
@@ -976,9 +990,18 @@ function handleHidePreview() {
 }
 
 function handleKeyDown(event: KeyboardEvent) {
-  const activeTag = (document.activeElement?.tagName || '').toLowerCase()
-  if (activeTag === 'input' || activeTag === 'textarea') {
+  // 作用域守卫：焦点在输入框或思源编辑器（contenteditable div）内时不接管快捷键；
+  // Tab 模式下组件切走仍常驻挂载，面板不可见时也不接管——
+  // 否则用户在别的文档里按 Ctrl+A/Delete 会被劫持为选中资源/触发批量删除
+  const activeEl = document.activeElement as HTMLElement | null
+  const activeTag = (activeEl?.tagName || '').toLowerCase()
+  if (activeTag === 'input' || activeTag === 'textarea' || activeEl?.isContentEditable) {
     return
+  }
+  const root = containerEl.value
+  if (root) {
+    if (!root.isConnected) return
+    if (typeof root.checkVisibility === 'function' && !root.checkVisibility()) return
   }
 
   // Ctrl+A / Cmd+A 全选当前已过滤的全部资源
@@ -1038,7 +1061,15 @@ async function loadData(options: { resort?: boolean, force?: boolean } = {}) {
 
   // 非强制刷新且存在可用快照：先秒开渲染快照，再后台增量校验
   if (!options.force) {
-    const snapshot = await loadCatalogSnapshot()
+    let snapshot: CatalogSnapshot | null = null
+    try {
+      snapshot = await loadCatalogSnapshot()
+    } catch (err) {
+      // 存储层异常：快照路径作废回退全量扫描，不能让 loadData 整体 reject
+      // （否则 scanError 不会被置位，界面停在空列表无任何提示）
+      error('Failed to load catalog snapshot', err)
+      snapshot = null
+    }
     if (session !== scanSession) return
     if (snapshot && snapshot.watermark && snapshot.entries.size > 0) {
       const handled = await runSnapshotIncrementalLoad(session, snapshot, options)
@@ -1103,6 +1134,8 @@ async function runSnapshotIncrementalLoad(
       selectedNames.value = new Set<string>()
       refsPending.value = false
       refsFromSnapshot.value = false
+      // 目录不可用必须可见：静默清空列表只会让用户看到一张无解释的空表
+      scanError.value = t('main.assetsDirUnavailable')
       lastRefreshedAt.value = Date.now()
       return true
     }
@@ -1173,6 +1206,8 @@ async function runFullScan(session: number, options: { resort?: boolean }) {
     if (!filesRes.dirAvailable) {
       assets.value = []
       selectedNames.value = new Set<string>()
+      // 目录不可用必须可见：静默清空列表只会让用户看到一张无解释的空表
+      scanError.value = t('main.assetsDirUnavailable')
       lastRefreshedAt.value = Date.now()
       return
     }
@@ -1203,8 +1238,10 @@ async function runFullScan(session: number, options: { resort?: boolean }) {
     const inventory = resolveCatalogInventory(filesRes.files, refData)
     // 保留首屏期间后台 stat 已补全的 size/updated
     mergeAssetStatsInto(inventory, assets.value)
-    refsPending.value = false
+    // 先应用完整库存、再解除引用待定状态：若 applyInventory 抛出，
+    // catch 会让 refsPending 保持 true，危险操作不会被空引用数据解禁
     applyInventory(inventory, options)
+    refsPending.value = false
     // 「上次刷新」记账完整载入（引用关系就绪）的时刻
     lastRefreshedAt.value = Date.now()
     setCachedCatalogInventory(inventory)
@@ -1225,7 +1262,9 @@ async function runFullScan(session: number, options: { resort?: boolean }) {
     error('Failed to load assets', err)
     scanError.value = err instanceof Error ? err.message : String(err)
     scanPhaseLabel.value = t('main.scanFailedWith', { message: scanError.value })
-    refsPending.value = false
+    // 关键不变式：refsPending 一旦为 true（阶段一已用空引用数据渲染）就不允许在
+    // catch 中复位——空引用意味着"所有资源都未引用"，复位会让清理/删除全部解禁。
+    // 保持 true 时危险操作继续禁用，refs-pending 横幅会展示失败文案，用户可刷新重试
   } finally {
     if (session === scanSession) {
       loading.value = false
@@ -1245,12 +1284,18 @@ function applyInventory(inventory: CatalogInventory, options: { resort?: boolean
   }
 }
 
+// stat 补全代次：只有真正启动新一轮补全才递增。
+// 复位判断不能用 scanSession——被顶替的旧补全结束时，若新扫描失败未启动新补全，
+// session 守卫会跳过复位，statFillActive/进度条将永久卡死
+let statFillGeneration = 0
+
 async function runBackgroundStatFill(list: AssetInfo[], session: number) {
+  const generation = ++statFillGeneration
   statFillActive.value = true
   try {
     await runBackgroundStatFillInner(list, session)
   } finally {
-    if (session === scanSession) {
+    if (generation === statFillGeneration) {
       statFillActive.value = false
       statFillProgress.value = null
       triggerRef(assets)
@@ -1313,6 +1358,9 @@ function warnScanNote(message: string) {
 function applyTargetedAssetUpdate(detail: AssetTargetedUpdateDetail) {
   // 任何定向写入都意味着缓存库存已过期
   invalidateCatalogCache()
+  // 作废在途扫描：否则其完成后的 applyInventory 会用扫描发起时刻的旧数据
+  // 整体覆盖本次定向更新（当扫描的引用查询先于本次写入执行时）
+  scanSession++
   const result = applyTargetedAssetUpdateToList(assets.value, selectedNames.value, detail, {
     onInvalidateThumbnail: (name) => {
       virtualListRef.value?.invalidateAssetThumbnail?.(name)
@@ -1321,6 +1369,15 @@ function applyTargetedAssetUpdate(detail: AssetTargetedUpdateDetail) {
   })
   assets.value = result.list
   selectedNames.value = result.selectedNames
+  // 在途扫描已被作废，不会再解除引用待定态或停掉计时器——这里收尾，
+  // 并给出"引用可能不完整，请刷新重试"的可见提示
+  if (loading.value) {
+    loading.value = false
+    stopScanTimer()
+  }
+  if (refsPending.value && !refsFromSnapshot.value) {
+    scanPhaseLabel.value = t('main.refsQueryFailed')
+  }
 }
 
 const handleGlobalRefresh = (event?: Event) => {
@@ -1591,15 +1648,23 @@ function handleEdit(asset: AssetInfo) {
 }
 
 async function handleDelete(asset: AssetInfo) {
-  if (refsPending.value) return
+  if (refsPending.value || deletionBusy.value) return
   const confirmOptions = buildSingleDeleteConfirmMessage(asset)
   const confirmDelete = await showConfirm(confirmOptions)
   if (!confirmDelete) return
 
-  const result = await executeSingleAssetDeletion(asset)
-  if (result.success) {
-    assets.value = assets.value.filter((a) => a.name !== asset.name)
-    selectedNames.value.delete(asset.name)
+  deletionBusy.value = true
+  try {
+    const result = await executeSingleAssetDeletion(asset)
+    if (result.success) {
+      assets.value = assets.value.filter((a) => a.name !== asset.name)
+      selectedNames.value.delete(asset.name)
+      // 单个删除同样改变了磁盘与引用状态：不失效目录缓存的话，
+      // 90s TTL 内去重/清理弹窗与二次编辑入口会基于幽灵资产行动
+      invalidateCatalogCache()
+    }
+  } finally {
+    deletionBusy.value = false
   }
 }
 
@@ -1607,7 +1672,7 @@ async function handleDelete(asset: AssetInfo) {
  * 多选批量删除
  */
 async function handleBatchDelete() {
-  if (refsPending.value) return
+  if (refsPending.value || deletionBusy.value) return
   const summary = selectedSummary.value
   if (summary.totalCount === 0) return
 
@@ -1615,7 +1680,7 @@ async function handleBatchDelete() {
   const confirmDelete = await showConfirm(confirmOptions)
   if (!confirmDelete) return
 
-  loading.value = true
+  deletionBusy.value = true
   try {
     const result = await executeBatchAssetsDeletion(summary)
     if (result.success) {
@@ -1623,7 +1688,7 @@ async function handleBatchDelete() {
       await loadData({ force: true })
     }
   } finally {
-    loading.value = false
+    deletionBusy.value = false
   }
 }
 
@@ -1638,7 +1703,7 @@ function handleRename(asset: AssetInfo) {
  * 统一综合清理：整合孤儿资源文件与孤立原始底图的一键清理
  */
 async function handleUnifiedCleanup() {
-  if (refsPending.value) return
+  if (refsPending.value || deletionBusy.value) return
   const summary = calculateTotalCleanup(assets.value)
   if (summary.totalCount === 0) {
     pushMsg(t('main.cleanNothingMsg'))
@@ -1649,14 +1714,14 @@ async function handleUnifiedCleanup() {
   const confirmCleanup = await showConfirm(confirmOptions)
   if (!confirmCleanup) return
 
-  loading.value = true
+  deletionBusy.value = true
   try {
     const result = await executeUnifiedCleanup(summary)
     if (result.success) {
       await loadData({ force: true })
     }
   } finally {
-    loading.value = false
+    deletionBusy.value = false
   }
 }
 </script>

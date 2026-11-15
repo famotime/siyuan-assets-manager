@@ -526,6 +526,7 @@
   "list.renameAria": "Rename this asset and update references automatically",
   "list.selectAllTooltip": "Select all / deselect all (shortcut: Ctrl+A)",
   "main.analyzingRefs": "Analyzing document references",
+  "main.assetsDirUnavailable": "The assets directory /data/assets is unavailable or unreadable. Check the workspace status and click refresh to retry.",
   "main.batchDeleteAria": "Batch delete {count} selected files",
   "main.batchDeleteBtn": "Batch delete",
   "main.batchDeleteConfirmAria": "Confirm batch deletion of {count} files",

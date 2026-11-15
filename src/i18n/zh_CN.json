@@ -401,6 +401,7 @@
   "list.renameAria": "重命名此资源并自动更新引用",
   "list.selectAllTooltip": "全选 / 取消全选 (支持快捷键 Ctrl+A)",
   "main.analyzingRefs": "正在分析文档引用关系",
+  "main.assetsDirUnavailable": "资源目录 /data/assets 不可用或无法读取，请检查工作空间状态后点击刷新重试",
   "main.batchDeleteAria": "批量删除选中的 {count} 个文件",
   "main.batchDeleteBtn": "批量删除",
   "main.batchDeleteConfirmAria": "确认执行批量删除 ({count} 个文件)",
