@@ -22,6 +22,7 @@ import {
   ALL_IMAGE_EDITOR_TOOLS,
   DEFAULT_IMAGE_EDITOR_TOOLS,
 } from '@/utils/editor-tools'
+import { resetHostIsolation } from '@/utils/host-isolation'
 import { log } from '@/utils/logger'
 import {
   getAssetNameFromElement,
@@ -238,6 +239,9 @@ export default class AssetsManagerPlugin extends Plugin {
   }
 
   onunload() {
+    // 卸载路径对称清理：destroy 只卸 Vue 应用，宿主滚动锁/TUI SVG 残留
+    // 依赖编辑器组件的关闭路径兜底——异常路径绕过时 body 会永久 overflow:hidden
+    resetHostIsolation()
     destroy(this.name)
   }
 

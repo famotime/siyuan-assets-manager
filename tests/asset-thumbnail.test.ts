@@ -106,7 +106,7 @@ describe('createThumbnailCache · 原始底图', () => {
     await Promise.resolve()
   })
 
-  it('读取失败静默降级，不抛错且允许后续重试', async () => {
+  it('读取失败写负缓存：同版本不再反复读盘（虚拟列表滚动不引发 I/O 风暴），版本变化后可重试', async () => {
     const readOriginal = vi.fn()
       .mockRejectedValueOnce(new Error('boom'))
       .mockResolvedValueOnce(new Blob(['x']))
@@ -115,9 +115,59 @@ describe('createThumbnailCache · 原始底图', () => {
 
     expect(cache.getThumbnailSrc(asset)).toBe('')
     await Promise.resolve()
+    await Promise.resolve()
+
+    // 同版本反复渲染：负缓存生效，不再发起读取
+    cache.getThumbnailSrc(asset)
+    cache.getThumbnailSrc(asset)
+    expect(readOriginal).toHaveBeenCalledTimes(1)
+    expect(createdUrls).toHaveLength(0)
+
+    // 版本变化（文件被替换）后允许重试并成功
+    const refreshed = makeAsset({
+      isOriginal: true,
+      updated: 9999,
+    })
+    expect(cache.getThumbnailSrc(refreshed)).toBe('')
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(readOriginal).toHaveBeenCalledTimes(2)
+    expect(cache.getThumbnailSrc(refreshed)).toBe('blob:mock-1')
+  })
+
+  it('读取返回 null 同样进入负缓存，不生成 ObjectURL', async () => {
+    const readOriginal = vi.fn(async () => null)
+    const cache = createThumbnailCache({ readOriginalImage: readOriginal })
+    const asset = makeAsset({ isOriginal: true })
+
+    cache.getThumbnailSrc(asset)
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(createdUrls).toHaveLength(0)
+
+    cache.getThumbnailSrc(asset)
+    await Promise.resolve()
+    expect(readOriginal).toHaveBeenCalledTimes(1)
+  })
+
+  it('invalidate 解除负缓存，允许对同一资产重新读取', async () => {
+    const readOriginal = vi.fn()
+      .mockRejectedValueOnce(new Error('boom'))
+      .mockResolvedValueOnce(new Blob(['x']))
+    const cache = createThumbnailCache({ readOriginalImage: readOriginal })
+    const asset = makeAsset({ isOriginal: true })
+
+    cache.getThumbnailSrc(asset)
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(readOriginal).toHaveBeenCalledTimes(1)
+
+    // 定向更新/删除后 invalidate：失败记录清除，允许重试
+    cache.invalidate('demo.png')
     expect(cache.getThumbnailSrc(asset)).toBe('')
     await Promise.resolve()
     await Promise.resolve()
+    expect(readOriginal).toHaveBeenCalledTimes(2)
     expect(cache.getThumbnailSrc(asset)).toBe('blob:mock-1')
   })
 
@@ -210,5 +260,56 @@ describe('createThumbnailCache · 释放', () => {
       isOriginal: true,
       name: 'a.png',
     }))).toBe('')
+  })
+})
+describe('createThumbnailCache · 失效竞态与版本键（SM-P2-04）', () => {
+  it('invalidate 与在途加载竞态：续体不再写回复活条目，也不创建泄漏的 ObjectURL', async () => {
+    let resolveRead!: (b: Blob | null) => void
+    const readOriginal = vi.fn(() =>
+      new Promise<Blob | null>((resolve) => {
+        resolveRead = resolve
+      }),
+    )
+    const cache = createThumbnailCache({ readOriginalImage: readOriginal })
+    const asset = makeAsset({ isOriginal: true })
+
+    expect(cache.getThumbnailSrc(asset)).toBe('')
+    // 加载在飞期间资产被删除/改名 → invalidate
+    cache.invalidate('demo.png')
+
+    resolveRead(new Blob(['x']))
+    await Promise.resolve()
+    await Promise.resolve()
+
+    // 续体被代次守卫拦下：不创建 ObjectURL、不写回条目
+    expect(createdUrls).toHaveLength(0)
+    expect(cache.getThumbnailSrc(asset)).toBe('')
+  })
+
+  it('缓存键携带 updated 版本：资产被覆写后旧 Blob URL 作废重建（画布覆写场景）', async () => {
+    const readOriginal = vi.fn(async () => new Blob(['v1']))
+    const cache = createThumbnailCache({ readOriginalImage: readOriginal })
+    const v1 = makeAsset({
+      isOriginal: true,
+      updated: 1000,
+    })
+
+    expect(cache.getThumbnailSrc(v1)).toBe('')
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(cache.getThumbnailSrc(v1)).toBe('blob:mock-1')
+
+    // 同路径覆写后 updated 变化：旧条目作废，重新读取
+    const v2 = makeAsset({
+      isOriginal: true,
+      updated: 2000,
+    })
+    expect(cache.getThumbnailSrc(v2)).toBe('')
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(readOriginal).toHaveBeenCalledTimes(2)
+    expect(cache.getThumbnailSrc(v2)).toBe('blob:mock-2')
+    // 旧版本的查询与缓存条目版本失配：按契约作废重建（返回空串占位）
+    expect(cache.getThumbnailSrc(v1)).toBe('')
   })
 })

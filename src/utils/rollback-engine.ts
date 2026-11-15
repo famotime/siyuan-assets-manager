@@ -36,6 +36,7 @@ import {
   createChildBlocksCache,
   planInsertAnchors,
 } from './rollback-anchor'
+import { escapeSqlString } from './siyuan-block'
 import { defaultStorage } from './storage'
 
 export interface IRollbackExecutionResult {
@@ -174,7 +175,7 @@ async function isBlockMissing(id: string | undefined, cache: Map<string, boolean
 
   let missing = false
   try {
-    const rows = await sql(`SELECT id FROM blocks WHERE id = '${id}'`)
+    const rows = await sql(`SELECT id FROM blocks WHERE id = '${escapeSqlString(id)}'`)
     missing = !rows || rows.length === 0
   } catch (e) {
     missing = false
@@ -249,7 +250,7 @@ async function executeRollbackLocked(batch: IDeletionBatch): Promise<IRollbackEx
       for (const ref of affectedBlocks) {
         if (!ref.id) continue
         try {
-          const rows = await sql(`SELECT id, markdown, ial FROM blocks WHERE id = '${ref.id}'`)
+          const rows = await sql(`SELECT id, markdown, ial FROM blocks WHERE id = '${escapeSqlString(ref.id)}'`)
           if (!rows || rows.length === 0) {
             skippedBlocksCount++
             continue
@@ -333,7 +334,7 @@ async function executeRollbackLocked(batch: IDeletionBatch): Promise<IRollbackEx
       for (const ref of affectedBlocks) {
         if (!ref.id) continue
         try {
-          const rows = await sql(`SELECT id, markdown FROM blocks WHERE id = '${ref.id}'`)
+          const rows = await sql(`SELECT id, markdown FROM blocks WHERE id = '${escapeSqlString(ref.id)}'`)
           const targetAssetPath = `assets/${item.fileName}`
           const fallbackImageMd = `![${item.fileName}](${targetAssetPath})`
           const restoredMd = snippets[ref.id] || fallbackImageMd

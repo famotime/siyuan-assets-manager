@@ -87,7 +87,9 @@ export function resolveCanvasAssetTimestamp(fileName: string, stUpdated: number)
     return ms
   }
 
-  return Date.now()
+  // mtime 完全未知回 0（语义 = 未知）：Date.now() 会谎称"刚刚修改过"，
+  // 污染依赖 mtime 的失效判定（与 http-adapter 的既定口径一致）
+  return 0
 }
 
 export interface ICanvasParseReferencesResult {

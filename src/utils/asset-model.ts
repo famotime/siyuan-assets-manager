@@ -360,9 +360,16 @@ export function attachReEditMetadata(
     const renderedName = item.metadata.renderedAssetName
     if (renderedName && assetsMap.has(renderedName)) {
       const asset = assetsMap.get(renderedName)!
-      asset.isReEditable = true
-      asset.reEditBlockId = item.blockId
-      asset.originalStoragePath = item.metadata.originalStoragePath
+      // 装配段 1.4（Sidecar 全局真理源）先于本段执行：Sidecar 已挂载时
+      // 不得用陈旧的块属性覆盖其值（含重命名工作流已同步更新的 originalStoragePath），
+      // 本段只补充真理源未覆盖的字段
+      if (!asset.isReEditable) {
+        asset.isReEditable = true
+        asset.originalStoragePath = item.metadata.originalStoragePath
+      }
+      if (!asset.reEditBlockId) {
+        asset.reEditBlockId = item.blockId
+      }
     }
   }
 }

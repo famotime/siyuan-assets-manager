@@ -375,7 +375,6 @@
   "history.rollbackDoneExtra": "（{parts}）",
   "history.rollbackDoneMsg": "回退完成！已成功恢复 {count} 处块引用",
   "history.rollbackFailed": "回退失败: {error}",
-  "history.rollbackCloseBlockedMsg": "回退正在执行中，请等待完成后再操作",
   "history.rollingBackBtn": "正在执行逆向恢复...",
   "history.title": "删除操作审计与回退历史",
   "list.canvasBadgeTitle": "无界插件专属画布资源",

@@ -268,8 +268,22 @@ export class ElectronStorageAdapter implements IStorageAdapter {
     }
     const arrayBuffer = await blobToArrayBuffer(content)
     const buffer = Buffer.from(arrayBuffer)
-    this.fs.writeFileSync(realPath, buffer)
-    log(`[ElectronStorageAdapter] writeFileSync succeeded for ${absolutePath}`)
+    // 原子写：先落同目录临时文件再 rename（同卷 rename 由内核保证原子性）。
+    // 直接 writeFileSync 覆盖目标在崩溃/断电中断时会留下半截文件——
+    // 对 .av JSON / sidecar JSON 是确定性损坏源
+    const tmpPath = `${realPath}.tmp-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+    try {
+      this.fs.writeFileSync(tmpPath, buffer)
+      this.fs.renameSync(tmpPath, realPath)
+    } catch (writeErr) {
+      try {
+        if (this.fs.existsSync(tmpPath)) {
+          this.fs.unlinkSync(tmpPath)
+        }
+      } catch {}
+      throw writeErr
+    }
+    log(`[ElectronStorageAdapter] atomic write succeeded for ${absolutePath}`)
   }
 
   async delete(absolutePath: string): Promise<boolean> {
@@ -370,7 +384,11 @@ export class ElectronStorageAdapter implements IStorageAdapter {
       error(`[ElectronStorageAdapter] deleteToTrash failed for ${absolutePath}:`, e)
       return false
     }
-    return this.delete(absolutePath)
+    // 回收站能力不可用（非 Windows 且无 shell.trashItem）：返回 false 如实上报，
+    // 绝不静默退化为永久删除——那是本函数上方注释明令禁止的契约，
+    // 且调用方的删除记录 destination 会因此谎报为 os-trash
+    warn(`[ElectronStorageAdapter] deleteToTrash 不可用（环境无回收站能力），如实报告失败: ${absolutePath}`)
+    return false
   }
 
   private async deleteViaWindowsRecycleBin(filePath: string): Promise<boolean> {

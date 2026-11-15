@@ -126,6 +126,8 @@ describe('storage Module & Seam', () => {
         }),
         readFileSync: vi.fn().mockReturnValue(Buffer.from('binary-data')),
         writeFileSync: vi.fn(),
+        // 原子写（temp + rename）：write 落临时文件后同卷改名
+        renameSync: vi.fn(),
         mkdirSync: vi.fn(),
         unlinkSync: vi.fn(),
         readdirSync: vi.fn().mockReturnValue([{
@@ -152,6 +154,11 @@ describe('storage Module & Seam', () => {
 
       await adapter.write('/data/assets/new.png', new Blob(['new']))
       expect(mockFs.writeFileSync).toHaveBeenCalled()
+      // 原子写序列：先写临时文件，再同卷 rename 到目标路径（SM-P2-05）
+      expect(mockFs.renameSync).toHaveBeenCalledTimes(1)
+      const [tmpPath, atomicTargetPath] = vi.mocked(mockFs.renameSync).mock.calls[0]
+      expect(tmpPath).toContain('.tmp-')
+      expect(atomicTargetPath).toBe(isWin ? '\\workspace\\data\\assets\\new.png' : '/workspace/data/assets/new.png')
 
       await adapter.delete('/data/assets/file1.png')
       expect(mockFs.unlinkSync).toHaveBeenCalledWith(expectedFile1)

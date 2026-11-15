@@ -3,6 +3,7 @@ import {
 } from "siyuan"
 import { createApp } from 'vue'
 import App from './App.vue'
+import { cancelAllPendingConfirms } from './utils/confirm'
 import { usePlugin } from './utils/plugin-context'
 import { getPluginAppElementId } from './utils/plugin-entry'
 
@@ -26,7 +27,12 @@ export function init(plugin: Plugin) {
 }
 
 export function destroy(pluginName?: string) {
+  // 先冲刷待决确认：弹窗 DOM 即将随 unmount 消失，pending 的 Promise 若不结算
+  // 会让调用方 await 永久悬挂（同会话内再挂载时依旧死等）
+  cancelAllPendingConfirms()
   app?.unmount()
+  // 置空模块引用：重复 destroy 不再对已卸载实例二次 unmount，重复 init 不再复用旧实例
+  app = null
   const div = pluginName ? document.getElementById(getPluginAppElementId(pluginName)) : null
   if (div) {
     document.body.removeChild(div)

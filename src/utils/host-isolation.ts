@@ -97,6 +97,35 @@ export function unlockHostScroll(): void {
 }
 
 /**
+ * 无条件复位全部隔离状态（插件 onunload 时调用）。
+ *
+ * 常规解锁依赖编辑器组件的关闭/卸载路径配对调用；若异常路径绕过了这些
+ * 兜底（或宿主以 eval 重建模块后旧实例的锁遗留），body 将保持
+ * overflow:hidden 且滚动监听残留。本函数供卸载入口强制收敛。
+ */
+export function resetHostIsolation(): void {
+  if (typeof window === 'undefined' || typeof document === 'undefined') {
+    return
+  }
+
+  hostScrollLockCount = 0
+  if (document.body && originalBodyOverflow !== null) {
+    document.body.style.overflow = originalBodyOverflow
+    originalBodyOverflow = null
+  }
+  if (document.documentElement && originalHtmlOverflow !== null) {
+    document.documentElement.style.overflow = originalHtmlOverflow
+    originalHtmlOverflow = null
+  }
+  if (isHostScrollListenerAttached) {
+    window.removeEventListener('scroll', onHostScrollTriggered)
+    document.removeEventListener('scroll', onHostScrollTriggered, { capture: true })
+    isHostScrollListenerAttached = false
+  }
+  removeTuiSvgArtifacts()
+}
+
+/**
  * 严格清理/隔离 TUI Image Editor 在 document.body 注入的 SVG 隐藏节点。
  * TUI 默认在 Theme 构造中通过 document.body.appendChild 挂载默认 SVG 图标库，
  * 该 SVG 缺少物理脱标定位样式，在思源笔记 Flex 垂直列流中可能被误计算高度（或因 CSS 覆盖占用 150px 高度），

@@ -54,7 +54,7 @@ export function closeConfirm(result: boolean) {
   // 复位 resolve：防止重复 closeConfirm 二次 settle，也消除"已关闭仍持有旧应答"的歧义
   confirmState.value = {
     visible: false,
-    options: {},
+    options: {} as ConfirmOptions,
     resolve: (_value: boolean) => {},
   }
 
@@ -83,7 +83,7 @@ export function cancelAllPendingConfirms(): void {
   }
   confirmState.value = {
     visible: false,
-    options: {},
+    options: {} as ConfirmOptions,
     resolve: (_value: boolean) => {},
   }
   for (const pending of pendingConfirmQueue) {

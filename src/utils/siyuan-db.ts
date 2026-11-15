@@ -119,7 +119,10 @@ export async function getAssetInfoByName(fileName: string): Promise<AssetInfo | 
   }
 
   let size = 0
-  let updated = Date.now()
+  // mtime 未知回 0（语义 = 未知），与 storage 适配器口径一致。
+  // 回 Date.now() 会谎称"刚刚修改过"：流入缩略图 ?t= 版本键与指纹
+  // size+updated 双判后，缓存/指纹永不命中
+  let updated = 0
   try {
     const st = await defaultStorage.statAsset(fileName)
     if (st) {

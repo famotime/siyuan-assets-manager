@@ -45,6 +45,7 @@ import {
 } from './logger'
 import {
   BLOCK_EXISTENCE_CHUNK,
+  escapeSqlString,
   queryAllReEditableBlocks,
 } from './siyuan-block'
 import {
@@ -297,7 +298,7 @@ async function enrichAnnotationDocPaths(entries: PreExtractedBlockEntry[]): Prom
     chunks.push(rootIds.slice(i, i + EXISTENCE_CHECK_CHUNK))
   }
   await mapWithConcurrency(chunks, 4, async (chunk) => {
-    const quoted = chunk.map((id) => `'${id}'`).join(',')
+    const quoted = chunk.map((id) => `'${escapeSqlString(id)}'`).join(',')
     try {
       const rows = await sqlGuarded(`SELECT id, hpath FROM blocks WHERE id IN (${quoted})`)
       for (const row of Array.isArray(rows) ? rows : []) {
@@ -522,7 +523,7 @@ export async function fetchCatalogBlockDelta(
   // 否则仍然存在的引用条目会被整体删除并随快照持久化，进而误开放清理/删除操作
   let chunkFailed = false
   await mapWithConcurrency(chunks, 4, async (chunk) => {
-    const quoted = chunk.map((id) => `'${id}'`).join(',')
+    const quoted = chunk.map((id) => `'${escapeSqlString(id)}'`).join(',')
     const rows = await sqlGuarded(`SELECT id FROM blocks WHERE id IN (${quoted})`)
     if (!Array.isArray(rows)) {
       chunkFailed = true

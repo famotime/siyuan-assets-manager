@@ -179,7 +179,10 @@ import {
   executeRenameAssetWorkflow,
   executeSaveEditedAssetWorkflow,
 } from './utils/asset-workflow'
-import { showConfirm } from './utils/confirm'
+import {
+  cancelAllPendingConfirms,
+  showConfirm,
+} from './utils/confirm'
 import { error } from './utils/logger'
 import {
 
@@ -225,6 +228,13 @@ watch(globalRenameVisible, (val) => {
 
 onUnmounted(() => {
   window.removeEventListener('keydown', handleGlobalRenameKeyDown, true)
+  // 卸载路径对称清理：window 全局入口指向死实例的闭包，残留调用会写已卸载
+  // 组件的响应式状态；pending 确认不冲刷会让调用方 await 永久悬挂
+  const globalWindow = window as any
+  delete globalWindow._siyuan_assets_manager_toggle
+  delete globalWindow._siyuan_assets_manager_open_editor
+  delete globalWindow._siyuan_assets_manager_open_rename
+  cancelAllPendingConfirms()
 })
 
 const handleToggleAssetsManager = () => {

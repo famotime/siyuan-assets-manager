@@ -11,9 +11,13 @@ import { defaultStorage } from './storage'
  * - 普通资产直接返回 `/assets/<name>?t=<updated>` 内核直链；
  * - 隔离存储的原始底图（isOriginal）与画布专属资产（isCanvasAsset）按需异步加载
  *   Blob 并生成 ObjectURL，加载完成前返回 ''（模板渲染占位）；
- * - 同一资产并发去重（loading 集合），失败静默降级并允许下次重试；
- * - invalidate 释放并移除单个资产的 ObjectURL；dispose 释放全部；
- * - ObjectURL 的创建/释放由调用方通过组件 onUnmounted 调 dispose 兜底。
+ * - 同一资产并发去重（loading 集合）；加载失败写负缓存（按 name@updated 版本键），
+ *   同版本不再反复读盘（虚拟列表滚动复用不再引发 I/O 风暴），版本变化后自动重试；
+ * - 缓存键携带 updated 版本：画布专属资产被画布应用同路径覆写后，旧 Blob URL
+ *   自动作废重建（普通资产的直链有 ?t= 失效机制，Blob 路径此前没有）；
+ * - invalidate 递增失效代次：在途加载的异步续体凭代次判定自己是否仍然有效，
+ *   不再为已删除/已改名的资产复活 ObjectURL 条目（泄漏到组件卸载）；
+ * - dispose 释放全部；由调用方组件 onUnmounted 兜底。
  */
 
 export interface ThumbnailCacheDeps {
@@ -29,59 +33,76 @@ export interface ThumbnailCache {
   dispose: () => void
 }
 
+interface ThumbnailEntry {
+  url: string
+  /** 创建该 ObjectURL 时的资产 updated 版本（0 = 未知） */
+  updated: number
+}
+
 export function createThumbnailCache(deps: ThumbnailCacheDeps = {}): ThumbnailCache {
   const readOriginal = deps.readOriginalImage ?? readOriginalImage
   const readCanvas = deps.readCanvasAsset ?? ((path: string) => defaultStorage.read(path))
 
-  const blobUrlMap = ref<Record<string, string>>({})
+  const blobUrlMap = ref<Record<string, ThumbnailEntry>>({})
   const loading = new Set<string>()
+  // 负缓存：`${name}@${updated}` 读取失败的版本，同版本不再重试
+  const failedVersions = new Set<string>()
+  // 失效代次：invalidate 递增，在途加载续体凭代次判断是否还能写回
+  const invalidationEpoch = new Map<string, number>()
 
-  async function loadOriginalBlobUrl(asset: AssetInfo) {
-    if (!asset.isOriginal || blobUrlMap.value[asset.name] || loading.has(asset.name)) {
-      return
-    }
-    loading.add(asset.name)
-    try {
-      const blob = await readOriginal(asset.originalStoragePath || asset.name)
-      if (blob) {
-        blobUrlMap.value[asset.name] = URL.createObjectURL(blob)
-      }
-    } catch (e) {
-      // 降级处理
-    } finally {
-      loading.delete(asset.name)
-    }
+  function epochOf(name: string): number {
+    return invalidationEpoch.get(name) || 0
   }
 
-  async function loadCanvasAssetBlobUrl(asset: AssetInfo) {
-    if (!asset.isCanvasAsset || blobUrlMap.value[asset.name] || loading.has(asset.name)) {
+  async function loadBlobUrl(asset: AssetInfo, reader: () => Promise<Blob | null>) {
+    const version = asset.updated || 0
+    const versionKey = `${asset.name}@${version}`
+    if (
+      blobUrlMap.value[asset.name]?.updated === version
+      || loading.has(asset.name)
+      || failedVersions.has(versionKey)
+    ) {
       return
     }
     loading.add(asset.name)
+    const epoch = epochOf(asset.name)
     try {
-      const blob = await readCanvas(asset.canvasAssetStoragePath || asset.name)
-      if (blob) {
-        blobUrlMap.value[asset.name] = URL.createObjectURL(blob)
+      const blob = await reader()
+      if (!blob) {
+        // 读不到（已删除/不可读）：负缓存同版本，避免每次滚动重读盘
+        failedVersions.add(versionKey)
+        return
       }
-    } catch (e) {
+      // await 期间发生了 invalidate（删除/改名/换版本）：本续体已作废，
+      // 不得写回复活条目，也不再创建 ObjectURL（避免泄漏到组件卸载）
+      if (epoch !== epochOf(asset.name)) return
+      blobUrlMap.value[asset.name] = {
+        url: URL.createObjectURL(blob),
+        updated: version,
+      }
+    } catch {
+      failedVersions.add(versionKey)
     } finally {
       loading.delete(asset.name)
     }
   }
 
   function getThumbnailSrc(asset: AssetInfo): string {
-    if (asset.isOriginal) {
-      if (blobUrlMap.value[asset.name]) {
-        return blobUrlMap.value[asset.name]
+    if (asset.isOriginal || asset.isCanvasAsset) {
+      const version = asset.updated || 0
+      const entry = blobUrlMap.value[asset.name]
+      if (entry && entry.updated === version) {
+        return entry.url
       }
-      loadOriginalBlobUrl(asset)
-      return ''
-    }
-    if (asset.isCanvasAsset) {
-      if (blobUrlMap.value[asset.name]) {
-        return blobUrlMap.value[asset.name]
+      if (entry) {
+        // 版本已变化（画布资产被覆写）：旧 ObjectURL 作废重建
+        invalidate(asset.name)
       }
-      loadCanvasAssetBlobUrl(asset)
+      if (asset.isOriginal) {
+        loadBlobUrl(asset, () => readOriginal(asset.originalStoragePath || asset.name))
+      } else {
+        loadBlobUrl(asset, () => readCanvas(asset.canvasAssetStoragePath || asset.name))
+      }
       return ''
     }
     const versionQuery = asset.updated ? `?t=${asset.updated}` : ''
@@ -89,22 +110,32 @@ export function createThumbnailCache(deps: ThumbnailCacheDeps = {}): ThumbnailCa
   }
 
   function invalidate(assetName: string) {
-    if (blobUrlMap.value[assetName]) {
+    invalidationEpoch.set(assetName, epochOf(assetName) + 1)
+    const entry = blobUrlMap.value[assetName]
+    if (entry) {
       try {
-        URL.revokeObjectURL(blobUrlMap.value[assetName])
+        URL.revokeObjectURL(entry.url)
       } catch (e) {}
       delete blobUrlMap.value[assetName]
+    }
+    // 清掉该资产全部版本的失败记录：显式失效意味着资产状态已变化，允许重试
+    for (const key of Array.from(failedVersions)) {
+      if (key.startsWith(`${assetName}@`)) {
+        failedVersions.delete(key)
+      }
     }
   }
 
   function dispose() {
-    for (const url of Object.values(blobUrlMap.value)) {
+    for (const entry of Object.values(blobUrlMap.value)) {
       try {
-        URL.revokeObjectURL(url)
+        URL.revokeObjectURL(entry.url)
       } catch (e) {}
     }
     blobUrlMap.value = {}
     loading.clear()
+    failedVersions.clear()
+    invalidationEpoch.clear()
   }
 
   return {

@@ -121,7 +121,7 @@ async function replaceSingleBlockRef(
   options?: ReplaceAssetOptions,
 ): Promise<void> {
   // 重新获取最新的 markdown 与 ial，防止并发修改导致丢失
-  const blocks = await sql(`SELECT id, markdown, ial FROM blocks WHERE id = '${ref.id}'`)
+  const blocks = await sql(`SELECT id, markdown, ial FROM blocks WHERE id = '${escapeSqlString(ref.id)}'`)
   let currentMarkdown = blocks && blocks.length > 0 ? (blocks[0].markdown || "") : ""
   const currentIal = blocks && blocks.length > 0 ? (blocks[0].ial || "") : ""
 
@@ -293,7 +293,7 @@ export async function filterExistingBlockIds(ids: Array<string | undefined | nul
     chunks.push(candidates.slice(i, i + BLOCK_EXISTENCE_CHUNK))
   }
   await mapWithConcurrency(chunks, 4, async (chunk) => {
-    const quoted = chunk.map((id) => `'${id}'`).join(',')
+    const quoted = chunk.map((id) => `'${escapeSqlString(id)}'`).join(',')
     try {
       const rows = await sql(`SELECT id FROM blocks WHERE id IN (${quoted})`)
       for (const row of Array.isArray(rows) ? rows : []) {
@@ -311,6 +311,15 @@ export async function filterExistingBlockIds(ids: Array<string | undefined | nul
  * 这类 id 不存在于 blocks 表，无法按块清理：画布引用由确认弹窗如实提示，
  * 独立数据库引用由 removeAssetFromAttributeViews 清理。
  */
+/**
+ * SQL 字符串字面量转义（单引号翻倍）。全库口径统一：
+ * 此前只有 LIKE 查询处转义、块 id 直接插值——同一文件两套口径并存。
+ * 块 id 虽由内核生成（现实中不含引号），但防御性转义成本为零。
+ */
+export function escapeSqlString(value: string): string {
+  return value.replace(/'/g, "''")
+}
+
 function isPseudoReference(ref: BlockRef): boolean {
   if (!ref || !ref.id) return false
   if (ref.id.startsWith('canvas:')) return true
@@ -399,7 +408,7 @@ export async function removeAssetFromBlocks(
     // 伪引用（画布 / 独立数据库）不在 blocks 表中，按块清理必然空转，直接跳过
     if (isPseudoReference(ref)) continue
 
-    const blocks = await sql(`SELECT id, markdown, ial FROM blocks WHERE id = '${ref.id}'`)
+    const blocks = await sql(`SELECT id, markdown, ial FROM blocks WHERE id = '${escapeSqlString(ref.id)}'`)
     let currentMarkdown = blocks && blocks.length > 0 ? (blocks[0].markdown || "") : ""
 
     // 保底机制（与 replaceAssetInBlocks 一致）：SQLite 未命中或未见旧资源名时，
@@ -706,7 +715,7 @@ export async function batchQueryAssetsReferenceCounts(names: string[]): Promise<
     } catch {}
   }
 
-  const escapeSqlLiteral = (v: string) => v.replace(/'/g, "''")
+  const escapeSqlLiteral = escapeSqlString
   const conditionsFor = (name: string): string[] => {
     const conds = [
       `markdown LIKE '%assets/${escapeSqlLiteral(name)}%'`,

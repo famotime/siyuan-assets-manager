@@ -419,6 +419,10 @@ watch(
   async (val) => {
     if (val) {
       await loadData()
+    } else {
+      // 关闭时清理悬停预览：120ms 延迟定时器若在关窗后才触发，
+      // 重开弹窗时会立即渲染出一个残留位置的悬浮预览
+      handleHidePreview()
     }
   },
 )
