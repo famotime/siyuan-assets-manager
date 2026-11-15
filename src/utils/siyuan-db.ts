@@ -8,6 +8,7 @@ import type {
   BlockRef,
   OrphanOriginalInfo,
 } from "./asset-model"
+import type { IAssetReEditMetadata } from "../types/reedit"
 import {
   formatReadableDocPath,
   getNotebookMap,
@@ -17,7 +18,6 @@ import { resolveAttributeViewReferences } from "./attribute-view"
 import {
   deleteAsset,
   deleteAssetMetadataFile,
-  deleteOriginalImage,
   listOriginalImages,
   normalizeOriginalStoragePath,
   readAssetMetadataFile,
@@ -177,9 +177,10 @@ export async function getAssetInfoByName(fileName: string): Promise<AssetInfo | 
   let reEditBlockId: string | undefined
   let originalStoragePath: string | undefined
 
-  // 1. 优先从 Sidecar 读取元数据（解耦单点块属性）
+  // 1. 优先从 Sidecar 读取元数据（解耦单点块属性）；读取结果供后续自愈复用，避免同一文件读两次
+  let sidecarMeta: IAssetReEditMetadata | null = null
   try {
-    const sidecarMeta = await readAssetMetadataFile(fileName)
+    sidecarMeta = await readAssetMetadataFile(fileName)
     if (sidecarMeta) {
       isReEditable = true
       originalStoragePath = sidecarMeta.originalStoragePath
@@ -198,7 +199,6 @@ export async function getAssetInfoByName(fileName: string): Promise<AssetInfo | 
       }
       // 即时自愈：如果 Sidecar 还没写，写入 Sidecar
       try {
-        const sidecarMeta = await readAssetMetadataFile(fileName)
         if (!sidecarMeta) {
           await saveAssetMetadataFile(fileName, match.metadata)
         }
@@ -247,27 +247,5 @@ export async function getOrphanOriginals(): Promise<{
       totalSize: 0,
       totalCount: 0,
     }
-  }
-}
-
-/**
- * 一键清理所有无主的孤立原始底图
- */
-export async function cleanupOrphanOriginals(): Promise<{ deletedCount: number, freedSize: number }> {
-  const { orphans } = await getOrphanOriginals()
-  let deletedCount = 0
-  let freedSize = 0
-
-  for (const orphan of orphans) {
-    const ok = await deleteOriginalImage(orphan.path)
-    if (ok) {
-      deletedCount++
-      freedSize += orphan.size
-    }
-  }
-
-  return {
-    deletedCount,
-    freedSize,
   }
 }

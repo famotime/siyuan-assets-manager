@@ -43,15 +43,6 @@ export function normalizeCanvasWorkspacePath(path: string): string {
 }
 
 /**
- * 根据画布文件路径推导对应的专属资源目录路径
- * 例如: /data/storage/petal/siyuan-canvas/demo.canvas -> /data/storage/petal/siyuan-canvas/demo.assets
- */
-export function getCanvasAssetDirectory(canvasPath: string): string {
-  const norm = normalizeCanvasWorkspacePath(canvasPath)
-  return norm.replace(/\.canvas$/i, '.assets')
-}
-
-/**
  * 根据专属资源目录路径反推对应的画布文件路径
  * 例如: /data/storage/petal/siyuan-canvas/demo.assets -> /data/storage/petal/siyuan-canvas/demo.canvas
  */
@@ -526,26 +517,6 @@ export async function deleteCanvasAssetFile(
   }
 
   return success
-}
-
-/**
- * 深度清理所有已确认清空或对应画布已不存在的孤立 *.assets 目录
- */
-export async function cleanupEmptyCanvasAssetDirs(orphanDirs: string[]): Promise<number> {
-  let cleanedCount = 0
-  for (const dir of orphanDirs) {
-    try {
-      const remaining = await readDirGuarded(dir).catch(() => null)
-      if (!remaining || remaining.filter((e) => !isIgnoredSystemAsset(e?.name)).length === 0) {
-        await removeFile(dir).catch(() => {})
-        cleanedCount++
-        log(`[canvas-asset] 成功清理孤立画布目录: ${dir}`)
-      }
-    } catch (e) {
-      warn(`[canvas-asset] 清理孤立画布目录 [${dir}] 失败:`, e)
-    }
-  }
-  return cleanedCount
 }
 
 /**

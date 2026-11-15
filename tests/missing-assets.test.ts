@@ -2,7 +2,6 @@ import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { resolveCatalogPipeline } from '../src/utils/asset-catalog';
 import {
   filterAssets,
-  countMissingAssets,
   calculateBatchDeleteSummary,
   groupAssetsByDocument,
 } from '../src/utils/asset-list';
@@ -45,6 +44,7 @@ vi.mock('../src/utils/siyuan-db', async () => {
 vi.mock('../src/utils/siyuan-block', () => ({
   removeAssetFromBlocks: vi.fn(async () => {}),
   captureAssetAttrSnapshots: vi.fn(async () => ({})),
+  BLOCK_EXISTENCE_CHUNK: 900,
 }));
 
 vi.mock('../src/utils/attribute-view', () => ({
@@ -245,11 +245,6 @@ describe('Missing Assets (丢失资源：有引用但无物理文件) Lifecycle'
       const unrefList = filterAssets(mockAssets, { searchQuery: '', filterType: 'unreferenced' });
       expect(unrefList).toHaveLength(1);
       expect(unrefList[0].name).toBe('orphan.png');
-    });
-
-    it('counts missing assets accurately', () => {
-      expect(countMissingAssets(mockAssets)).toBe(1);
-      expect(countMissingAssets([])).toBe(0);
     });
 
     it('calculates batch delete summary with missing assets', () => {

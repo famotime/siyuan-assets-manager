@@ -13,6 +13,7 @@ import AssetsManager from '@/components/AssetsManager.vue'
 import { DEFAULT_HASH_CONCURRENCY, DEFAULT_DECODE_CONCURRENCY } from '@/utils/deduplicate'
 import { ALL_IMAGE_EDITOR_TOOLS, DEFAULT_IMAGE_EDITOR_TOOLS } from '@/utils/editor-tools'
 import { openPluginSettingsDialog, type PluginSettingsData } from '@/utils/plugin-settings'
+import { DEFAULT_HISTORY_LIMIT } from '@/utils/deletion-logger'
 import { t } from '@/i18n'
 
 export const ASSETS_MANAGER_TAB_TYPE = "assets_manager_tab";
@@ -50,7 +51,7 @@ export default class AssetsManagerPlugin extends Plugin {
     enableLogging: false,
     openInTab: true,
     imageEditorTools: [...DEFAULT_IMAGE_EDITOR_TOOLS],
-    deletionHistoryLimit: 10,
+    deletionHistoryLimit: DEFAULT_HISTORY_LIMIT,
     dedupHashConcurrency: DEFAULT_HASH_CONCURRENCY,
     dedupDecodeConcurrency: DEFAULT_DECODE_CONCURRENCY,
   }

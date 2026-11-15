@@ -2,6 +2,7 @@ import { Setting } from 'siyuan';
 import { t } from '@/i18n';
 import { ALL_IMAGE_EDITOR_TOOLS, DEFAULT_IMAGE_EDITOR_TOOLS, getEditorToolLabel } from './editor-tools';
 import { DEFAULT_HASH_CONCURRENCY, DEFAULT_DECODE_CONCURRENCY } from './deduplicate';
+import { DEFAULT_HISTORY_LIMIT, sanitizeHistoryLimit } from './deletion-logger';
 
 export interface PluginSettingsData {
   promptOnDeleteOriginal: boolean;
@@ -120,12 +121,11 @@ export function buildPluginSettings(plugin: SettingsHostPlugin): Setting {
       input.max = '100';
       input.className = 'b3-text-field fn__flex-center';
       input.style.width = '72px';
-      input.value = (plugin.settings.deletionHistoryLimit ?? 10).toString();
+      input.value = (plugin.settings.deletionHistoryLimit ?? DEFAULT_HISTORY_LIMIT).toString();
 
       input.addEventListener('change', (e) => {
-        let val = parseInt((e.target as HTMLInputElement).value, 10);
-        if (isNaN(val) || val < 0) val = 0;
-        if (val > 100) val = 100;
+        // 与 deletion-logger 的落盘校验共用同一 sanitize，避免 0/10/100 边界口径分叉
+        const val = sanitizeHistoryLimit((e.target as HTMLInputElement).value);
         input.value = val.toString();
         plugin.settings.deletionHistoryLimit = val;
         plugin.saveData('config.json', plugin.settings);

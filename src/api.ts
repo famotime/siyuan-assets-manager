@@ -6,12 +6,13 @@
  */
 
 import { fetchSyncPost, IWebSocketData } from "siyuan";
+import { warn } from "./utils/logger";
 import { withTimeoutRetry, type RequestGuardOptions } from "./utils/request-guard";
 
 async function request(url: string, data: any): Promise<any> {
   const response: IWebSocketData = await fetchSyncPost(url, data);
   if (response.code !== 0) {
-    console.warn(`[API ${url}] 请求返回非 0 状态:`, response.msg, response);
+    warn(`[API ${url}] 请求返回非 0 状态:`, response.msg, response);
     return null;
   }
   return response.data !== undefined ? response.data : {};

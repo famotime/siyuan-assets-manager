@@ -1,7 +1,6 @@
 import type {
   AssetInfo,
   BlockRef,
-  OrphanOriginalInfo,
 } from './asset-model'
 import { t } from '@/i18n'
 
@@ -57,13 +56,6 @@ export function groupReferencesByDoc(references: BlockRef[] = []): DocReferenceG
   return [...groups.values()]
 }
 
-export interface AssetCleanupSummary {
-  assets: AssetInfo[]
-  count: number
-  totalSize: number
-  sizeText: string
-}
-
 export interface TotalCleanupSummary {
   unreferencedAssets: AssetInfo[]
   /** 孤立底图条目：来自资产装配时为 AssetInfo，来自孤儿扫描时含 path 字段 */
@@ -116,14 +108,6 @@ export function isPlayableVideoAsset(name: string): boolean {
 export function isPlayableAudioAsset(name: string): boolean {
   const ext = getAssetExtension(name)
   return PLAYABLE_AUDIO_EXTS.has(ext)
-}
-
-export function isPlayableMediaAsset(name: string): boolean {
-  return isPlayableVideoAsset(name) || isPlayableAudioAsset(name)
-}
-
-export function isPreviewableAsset(name: string, isOriginal?: boolean): boolean {
-  return Boolean(isOriginal) || isImageAsset(name) || isPlayableVideoAsset(name) || isPlayableAudioAsset(name)
 }
 
 export function isImageAsset(name: string): boolean {
@@ -312,27 +296,6 @@ export function sortAssets(assets: AssetInfo[], sortField: AssetSortField, sortO
   })
 }
 
-export function calculateUnreferencedCleanup(assets: AssetInfo[]): AssetCleanupSummary {
-  const unreferencedAssets = assets.filter((asset) => !asset.isOriginal && !asset.isSystemProtected && asset.docCount === 0)
-  const totalSize = unreferencedAssets.reduce((sum, asset) => sum + asset.size, 0)
-
-  return {
-    assets: unreferencedAssets,
-    count: unreferencedAssets.length,
-    totalSize,
-    sizeText: formatAssetSize(totalSize),
-  }
-}
-
-export function calculateOrphanCleanup(orphans: OrphanOriginalInfo[]): { count: number, totalSize: number, sizeText: string } {
-  const totalSize = orphans.reduce((sum, item) => sum + item.size, 0)
-  return {
-    count: orphans.length,
-    totalSize,
-    sizeText: formatAssetSize(totalSize),
-  }
-}
-
 export function calculateTotalCleanup(assets: AssetInfo[]): TotalCleanupSummary {
   const unreferencedAssets = assets.filter((asset) => !asset.isOriginal && !asset.isSystemProtected && asset.docCount === 0)
   const orphanOriginals = assets.filter((asset) => asset.isOriginal && asset.docCount === 0)
@@ -382,13 +345,6 @@ export function calculateBatchDeleteSummary(assets: AssetInfo[], selectedNames: 
     referencedCount,
     referencedOriginalsCount,
   }
-}
-
-/**
- * 统计列表中丢失资源的数量
- */
-export function countMissingAssets(assets: AssetInfo[]): number {
-  return assets.filter((a) => a.isMissing).length
 }
 
 function getSortValue(asset: AssetInfo, sortField: AssetSortField): string | number {

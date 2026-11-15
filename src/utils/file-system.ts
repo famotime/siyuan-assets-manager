@@ -139,23 +139,6 @@ export async function listOriginalImages(): Promise<Array<{ name: string; path: 
 }
 
 /**
- * 将现有资产文件安全拷贝到隔离存储目录并作为原始底图
- */
-export async function copyAssetToOriginals(assetName: string): Promise<string | null> {
-  try {
-    const blob = await readAssetFile(assetName);
-    if (!blob) {
-      error(`[file-system] 拷贝原始底图失败，无法读取资产: ${assetName}`);
-      return null;
-    }
-    return await saveOriginalImage(blob, assetName);
-  } catch (e) {
-    error(`[file-system] 拷贝资产至原始底图目录异常:`, e);
-    return null;
-  }
-}
-
-/**
  * 将二次编辑元数据保存到插件专属存储目录 (data/storage/petal/siyuan-assets-manager/metadata/${assetName}.json)
  */
 export async function saveAssetMetadataFile(assetName: string, metadata: IAssetReEditMetadata): Promise<void> {

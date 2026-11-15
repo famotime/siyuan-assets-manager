@@ -15,7 +15,6 @@ vi.mock('../src/api', () => {
 
 import {
   readDir,
-  removeFile,
   sql,
   lsNotebooks,
 } from '../src/api'
@@ -25,7 +24,6 @@ import {
   getNotebookMap,
   attachReEditMetadata,
   getOrphanOriginals,
-  cleanupOrphanOriginals,
   formatReadableDocPath,
   countReferencedDocs,
   isCanvasRef,
@@ -35,7 +33,6 @@ import { filterAssets, calculateTotalCleanup } from '../src/utils/asset-list'
 import { invalidateCatalogCache } from '../src/utils/asset-catalog'
 
 const readDirMock = vi.mocked(readDir)
-const removeFileMock = vi.mocked(removeFile)
 const sqlMock = vi.mocked(sql)
 const lsNotebooksMock = vi.mocked(lsNotebooks)
 
@@ -192,7 +189,7 @@ describe('siyuan asset database helpers', () => {
     expect(asset.originalStoragePath).toBe('storage/.../orig.png')
   })
 
-  it('scans and cleans up orphan originals', async () => {
+  it('scans orphan originals', async () => {
     readDirMock.mockImplementation(async (path: string) => {
       if (path === '/data/assets') {
         return [{ name: 'rend.png', size: 100, isDir: false }]
@@ -229,12 +226,6 @@ describe('siyuan asset database helpers', () => {
     expect(totalCount).toBe(1)
     expect(totalSize).toBe(200)
     expect(orphans[0].name).toBe('orphan.png')
-
-    removeFileMock.mockResolvedValue({} as any)
-    const cleanupResult = await cleanupOrphanOriginals()
-    expect(cleanupResult.deletedCount).toBe(1)
-    expect(cleanupResult.freedSize).toBe(200)
-    expect(removeFileMock).toHaveBeenCalledWith('/data/storage/petal/siyuan-assets-manager/originals/orphan.png')
   })
 
   it('returns empty assets when readDir returns no files', async () => {

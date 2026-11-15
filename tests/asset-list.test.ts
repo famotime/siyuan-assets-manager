@@ -2,9 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   calculateBatchDeleteSummary,
   calculateCategoryStats,
-  calculateOrphanCleanup,
   calculateTotalCleanup,
-  calculateUnreferencedCleanup,
   filterAssets,
   formatAssetSize,
   formatAssetTime,
@@ -13,9 +11,7 @@ import {
   getAssetExtension,
   groupReferencesByDoc,
   isPlayableAudioAsset,
-  isPlayableMediaAsset,
   isPlayableVideoAsset,
-  isPreviewableAsset,
   sortAssets,
   splitFileName,
 } from '../src/utils/asset-list'
@@ -191,26 +187,6 @@ describe('asset list helpers', () => {
     expect(getAssetBadgeText('document.docx')).toBe('DOCX')
   })
 
-  it('calculates unreferenced cleanup count and total size', () => {
-    expect(calculateUnreferencedCleanup(assets)).toEqual({
-      assets: [assets[1]],
-      count: 1,
-      totalSize: 20,
-      sizeText: '20 B',
-    })
-  })
-
-  it('calculates orphan cleanup statistics correctly', () => {
-    const orphans = [
-      { name: '1.png', path: 'storage/.../1.png', size: 1024, updated: 0 },
-      { name: '2.png', path: 'storage/.../2.png', size: 2048, updated: 0 },
-    ]
-    const summary = calculateOrphanCleanup(orphans)
-    expect(summary.count).toBe(2)
-    expect(summary.totalSize).toBe(3072)
-    expect(summary.sizeText).toBe('3 KB')
-  })
-
   it('calculates unified total cleanup for both unreferenced assets and orphan originals', () => {
     const summary = calculateTotalCleanup(assets)
     expect(summary.totalCount).toBe(2) // alpha.txt (20B) + orphan_orig.png (300KB)
@@ -251,18 +227,6 @@ describe('asset list helpers', () => {
     expect(isPlayableAudioAsset('voice.opus')).toBe(true)
     expect(isPlayableAudioAsset('midi.mid')).toBe(false)
     expect(isPlayableAudioAsset('song.wma')).toBe(false)
-
-    // 多媒体通用判断
-    expect(isPlayableMediaAsset('video.mp4')).toBe(true)
-    expect(isPlayableMediaAsset('song.mp3')).toBe(true)
-    expect(isPlayableMediaAsset('doc.pdf')).toBe(false)
-
-    // 综合可预览判断 (包含图片、原始底图、音视频)
-    expect(isPreviewableAsset('pic.png')).toBe(true)
-    expect(isPreviewableAsset('hidden_name', true)).toBe(true)
-    expect(isPreviewableAsset('sample.mp4')).toBe(true)
-    expect(isPreviewableAsset('sample.mp3')).toBe(true)
-    expect(isPreviewableAsset('notes.md')).toBe(false)
   })
 
   it('ensures asset preview element in VirtualAssetList has hover preview event handlers', async () => {
@@ -334,13 +298,9 @@ describe('groupReferencesByDoc', () => {
     expect(filtered[0].name).toBe('normal_orphan.png')
 
     // 2. 清理统计时，受保护文件不被计入清理列表和释放体积
-    const cleanup = calculateUnreferencedCleanup(mixedAssets)
-    expect(cleanup.count).toBe(1)
-    expect(cleanup.assets[0].name).toBe('normal_orphan.png')
-    expect(cleanup.totalSize).toBe(1000)
-
     const totalCleanup = calculateTotalCleanup(mixedAssets)
     expect(totalCleanup.unreferencedCount).toBe(1)
     expect(totalCleanup.unreferencedAssets[0].name).toBe('normal_orphan.png')
+    expect(totalCleanup.unreferencedSizeText).toBe('1000 B')
   })
 })

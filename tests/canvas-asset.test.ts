@@ -13,10 +13,8 @@ import {
   filterAssets,
 } from '../src/utils/asset-list'
 import {
-  cleanupEmptyCanvasAssetDirs,
   deleteCanvasAssetFile,
   extractReferencesFromCanvasData,
-  getCanvasAssetDirectory,
   getCanvasPathFromAssetDir,
   normalizeCanvasWorkspacePath,
   openCanvasInTab,
@@ -50,10 +48,9 @@ describe('canvas-asset module', () => {
         .toBe('/data/storage/petal/siyuan-canvas/sub/test.canvas')
     })
 
-    it('maps between canvas file path and dedicated asset directory path', () => {
+    it('recovers the canvas file path from a dedicated asset directory path', () => {
+      const assetDir = '/data/storage/petal/siyuan-canvas/my-mindmap.assets'
       const canvasPath = '/data/storage/petal/siyuan-canvas/my-mindmap.canvas'
-      const assetDir = getCanvasAssetDirectory(canvasPath)
-      expect(assetDir).toBe('/data/storage/petal/siyuan-canvas/my-mindmap.assets')
       expect(getCanvasPathFromAssetDir(assetDir)).toBe(canvasPath)
     })
   })
@@ -244,7 +241,7 @@ describe('canvas-asset module', () => {
     })
   })
 
-  describe('deleteCanvasAssetFile and cleanupEmptyCanvasAssetDirs', () => {
+  describe('deleteCanvasAssetFile', () => {
     it('deletes canvas asset and cleans up empty parent directory', async () => {
       const asset: AssetInfo = {
         name: 'demo.assets/unused.png',
@@ -268,15 +265,6 @@ describe('canvas-asset module', () => {
       expect(success).toBe(true)
       expect(api.removeFile).toHaveBeenCalledWith('/data/storage/petal/siyuan-canvas/demo.assets/unused.png')
       expect(api.removeFile).toHaveBeenCalledWith('/data/storage/petal/siyuan-canvas/demo.assets')
-    })
-
-    it('cleans up list of empty orphan canvas directories', async () => {
-      vi.mocked(api.readDir).mockResolvedValueOnce([]) // empty dir
-      vi.mocked(api.removeFile).mockResolvedValueOnce({ code: 0 })
-
-      const cleaned = await cleanupEmptyCanvasAssetDirs(['/data/storage/petal/siyuan-canvas/orphan.assets'])
-      expect(cleaned).toBe(1)
-      expect(api.removeFile).toHaveBeenCalledWith('/data/storage/petal/siyuan-canvas/orphan.assets')
     })
   })
 
