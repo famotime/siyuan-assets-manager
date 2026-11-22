@@ -151,7 +151,7 @@ import {
   watch,
 } from 'vue'
 import { pushMsg } from '../api'
-import { isZhUi } from '../i18n'
+import { isZhUi, t } from '../i18n'
 import localeZhCN from '../i18n/tui-locale-zh'
 import { showConfirm } from '../utils/confirm'
 import { DEFAULT_IMAGE_EDITOR_TOOLS } from '../utils/editor-tools'
