@@ -190,6 +190,7 @@ import { getAssetInfoByName } from '../utils/siyuan-db'
 import {
   applyVectorDataToTui,
   extractVectorDataFromTui,
+  getEnabledEditorMenus,
   getFabricCanvasFromTui,
   getImageEditor,
 } from '../utils/tui-image-editor-bridge'
@@ -455,9 +456,10 @@ function initEditor(url: string, onReady?: () => Promise<void>) {
 
   const plugin = usePlugin() as any
   const configuredTools = plugin?.settings?.imageEditorTools
-  const menuTools = Array.isArray(configuredTools) && configuredTools.length > 0
+  const rawMenuTools = Array.isArray(configuredTools) && configuredTools.length > 0
     ? configuredTools
     : [...DEFAULT_IMAGE_EDITOR_TOOLS]
+  const menuTools = getEnabledEditorMenus(rawMenuTools)
 
   const initMenu = menuTools.includes('crop') ? 'crop' : (menuTools[0] || '')
 

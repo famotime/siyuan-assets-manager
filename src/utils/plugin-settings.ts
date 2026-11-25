@@ -13,6 +13,7 @@ import {
   DEFAULT_IMAGE_EDITOR_TOOLS,
   getEditorToolLabel,
 } from './editor-tools'
+import { isEditorMenuEnabled } from './tui-image-editor-bridge'
 
 export interface PluginSettingsData {
   promptOnDeleteOriginal: boolean
@@ -158,8 +159,9 @@ export function buildPluginSettings(plugin: SettingsHostPlugin): Setting {
       grid.className = 'am-setting-tools-grid'
 
       const currentTools = new Set(plugin.settings.imageEditorTools || DEFAULT_IMAGE_EDITOR_TOOLS)
+      const availableTools = ALL_IMAGE_EDITOR_TOOLS.filter((tool) => isEditorMenuEnabled(tool.key))
 
-      ALL_IMAGE_EDITOR_TOOLS.forEach((tool) => {
+      availableTools.forEach((tool) => {
         const chip = document.createElement('label')
         const isChecked = currentTools.has(tool.key)
         chip.className = `am-setting-tool-chip${isChecked ? ' is-checked' : ''}`

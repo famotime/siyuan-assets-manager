@@ -10,6 +10,9 @@ import AssetsManagerPlugin, {
   DEFAULT_IMAGE_EDITOR_TOOLS,
   tabAppMap,
 } from '../src/index'
+import { isEditorMenuEnabled } from '../src/utils/tui-image-editor-bridge'
+import { isEditorMenuEnabled } from '../src/utils/tui-image-editor-bridge'
+import { isEditorMenuEnabled } from '../src/utils/tui-image-editor-bridge'
 
 describe('setting auto save behavior and layout', () => {
   it('instantiates Setting with 680px width, renders interactive cards, and auto-saves on change', () => {
@@ -91,19 +94,31 @@ describe('setting auto save behavior and layout', () => {
     expect(toolsContainer.classList.contains('am-setting-tools-container')).toBe(true)
 
     const toolChips = toolsContainer.querySelectorAll('.am-setting-tool-chip')
-    expect(toolChips.length).toBe(ALL_IMAGE_EDITOR_TOOLS.length)
+    const expectedTools = ALL_IMAGE_EDITOR_TOOLS.filter((tool) => isEditorMenuEnabled(tool.key))
+    expect(toolChips.length).toBe(expectedTools.length)
 
-    // 验证 mask 和 filter 对应的 chip 默认没有 is-checked
     const maskChip = Array.from(toolChips).find((c) => c.textContent?.includes('蒙版'))
-    expect(maskChip).toBeDefined()
-    expect(maskChip!.classList.contains('is-checked')).toBe(false)
+    if (isEditorMenuEnabled('mask')) {
+      expect(maskChip).toBeDefined()
+      expect(maskChip!.classList.contains('is-checked')).toBe(false)
+    } else {
+      expect(maskChip).toBeUndefined()
+    }
 
-    // 模拟勾选 mask
-    const maskCheckbox = maskChip!.querySelector('input')!
-    maskCheckbox.checked = true
-    maskCheckbox.dispatchEvent(new Event('change'))
-    expect(maskChip!.classList.contains('is-checked')).toBe(true)
-    expect(plugin.settings.imageEditorTools.includes('mask')).toBe(true)
+    const resizeChip = toolChips[0] as HTMLElement
+    expect(resizeChip).toBeDefined()
+    expect(resizeChip!.classList.contains('is-checked')).toBe(true)
+
+    const resizeCheckbox = resizeChip!.querySelector('input')!
+    resizeCheckbox.checked = false
+    resizeCheckbox.dispatchEvent(new Event('change'))
+    expect(resizeChip!.classList.contains('is-checked')).toBe(false)
+    expect(plugin.settings.imageEditorTools.includes('resize')).toBe(false)
+
+    resizeCheckbox.checked = true
+    resizeCheckbox.dispatchEvent(new Event('change'))
+    expect(resizeChip!.classList.contains('is-checked')).toBe(true)
+    expect(plugin.settings.imageEditorTools.includes('resize')).toBe(true)
 
     // 第 6 项为去重哈希并发度 (1~16)
     const hashItem = addedItems[5]
@@ -123,7 +138,7 @@ describe('setting auto save behavior and layout', () => {
     expect(decodeInput.min).toBe('1')
     expect(decodeInput.max).toBe('8')
 
-    expect(plugin.saveData).toHaveBeenCalledTimes(5)
+    expect(plugin.saveData).toHaveBeenCalledTimes(6)
     expect(plugin.saveData).toHaveBeenLastCalledWith("config.json", plugin.settings)
     expect(plugin.settings.openInTab).toBe(false)
   })

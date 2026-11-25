@@ -83,6 +83,30 @@ export function getImageEditor(): any {
 }
 
 /**
+ * 查询 tui-image-editor 构建期 Feature Flags 是否启用了指定工具菜单
+ */
+export function isEditorMenuEnabled(menuName: string): boolean {
+  const Editor = getImageEditor()
+  if (typeof Editor?.isMenuEnabled === 'function') {
+    return Editor.isMenuEnabled(menuName)
+  }
+
+  return true
+}
+
+/**
+ * 使用 tui-image-editor 构建期 Feature Flags 过滤可用工具菜单列表
+ */
+export function getEnabledEditorMenus(candidateMenus: string[]): string[] {
+  const Editor = getImageEditor()
+  if (typeof Editor?.getEnabledMenus === 'function') {
+    return Editor.getEnabledMenus(candidateMenus)
+  }
+
+  return candidateMenus.filter((menuName) => isEditorMenuEnabled(menuName))
+}
+
+/**
  * 从 TUI Image Editor 实例中安全获取底层的 Fabric Canvas 实例
  */
 export function getFabricCanvasFromTui(editorInstance: any): any {
