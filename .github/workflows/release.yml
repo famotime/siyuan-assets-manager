@@ -12,22 +12,40 @@ jobs:
   release:
     name: Build and Release Plugin
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: siyuan-assets-manager
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
+          path: siyuan-assets-manager
           fetch-depth: 0
 
-      - name: Install pnpm
-        uses: pnpm/action-setup@v4
+      - name: Checkout tui-image-editor Dependency
+        uses: actions/checkout@v6
         with:
+          repository: famotime/tui.image-editor
+          path: tui.image-editor
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          package_json_file: siyuan-assets-manager/package.json
           run_install: false # 切勿在此指定 version，由 package.json 的 packageManager 自动托管
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v6
         with:
-          node-version: 20
+          node-version: 22
           cache: pnpm
+          cache-dependency-path: siyuan-assets-manager/pnpm-lock.yaml
+
+      - name: Build tui-image-editor Dependency
+        working-directory: tui.image-editor
+        run: |
+          npm install --omit=optional --no-audit --no-fund
+          npm run build:image-editor
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -61,14 +79,14 @@ jobs:
           fi
 
       - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           name: Release ${{ github.ref_name }}
-          body_path: RELEASE_NOTES.md
+          body_path: siyuan-assets-manager/RELEASE_NOTES.md
           prerelease: ${{ steps.check_prerelease.outputs.is_prerelease == 'true' }}
           draft: false
           files: |
-            package.zip
-            plugin.json
+            siyuan-assets-manager/package.zip
+            siyuan-assets-manager/plugin.json
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

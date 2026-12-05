@@ -11,8 +11,6 @@ import AssetsManagerPlugin, {
   tabAppMap,
 } from '../src/index'
 import { isEditorMenuEnabled } from '../src/utils/tui-image-editor-bridge'
-import { isEditorMenuEnabled } from '../src/utils/tui-image-editor-bridge'
-import { isEditorMenuEnabled } from '../src/utils/tui-image-editor-bridge'
 
 describe('setting auto save behavior and layout', () => {
   it('instantiates Setting with 680px width, renders interactive cards, and auto-saves on change', () => {
