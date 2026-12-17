@@ -161,4 +161,147 @@ describe('tui-image-editor-bridge tests', () => {
     expect(textObj.relatedObj).toBe(shapeObj)
     expect(mockCanvas.renderAll).toHaveBeenCalled()
   })
+
+  it('persists base-image transform without the session blob url', () => {
+    const blobSrc = 'blob:https://127.0.0.1:2269/fbd78a61-4839-456d-b4ce-265c9e4fd6aa'
+    const baseImage = {
+      type: 'image',
+      isBaseLayer: true,
+      left: 300,
+      top: 400,
+      width: 800,
+      height: 600,
+      scaleX: 1,
+      scaleY: 1,
+      angle: 90,
+      originX: 'center',
+      originY: 'center',
+      src: blobSrc,
+      toObject: () => ({
+        type: 'image',
+        src: blobSrc,
+        angle: 90,
+      }),
+    }
+    const sticker = {
+      type: 'image',
+      src: 'blob:https://127.0.0.1:2269/sticker',
+      getElement: () => ({
+        tagName: 'CANVAS',
+        width: 4,
+        height: 4,
+        toDataURL: () => 'data:image/png;base64,sticker',
+      }),
+      toObject: () => ({
+        type: 'image',
+        src: 'blob:https://127.0.0.1:2269/sticker',
+        left: 12,
+        top: 8,
+      }),
+    }
+    const rectObj = {
+      type: 'rect',
+      toObject: () => ({
+        type: 'rect',
+        left: 10,
+        top: 20,
+      }),
+    }
+    const editor = {
+      getCanvas: () => ({
+        backgroundImage: null,
+        version: '4.6.0',
+        getObjects: () => [baseImage, sticker, rectObj],
+      }),
+      _graphics: {
+        getArtboard: () => ({
+          width: 600,
+          height: 800,
+          background: 'transparent',
+        }),
+      },
+    }
+
+    const extracted = extractVectorDataFromTui(editor)
+    expect(JSON.stringify(extracted)).not.toContain('blob:')
+    expect(extracted?.objects.map((obj) => obj.type)).toEqual(['image', 'rect'])
+    expect(extracted?.objects[0].src).toBe('data:image/png;base64,sticker')
+    expect(extracted?.baseImage).toMatchObject({
+      angle: 90,
+      left: 300,
+      top: 400,
+      originX: 'center',
+      originY: 'center',
+      artboard: {
+        width: 600,
+        height: 800,
+      },
+    })
+  })
+
+  it('replays a saved blob image as a base-image transform instead of loading it', async () => {
+    const baseImage = {
+      type: 'image',
+      isBaseLayer: true,
+      left: 400,
+      top: 300,
+      angle: 0,
+      set: vi.fn(),
+      setCoords: vi.fn(),
+    }
+    const enliven = vi.fn()
+    ;(window as any).fabric = {
+      util: {
+        enlivenObjects: enliven,
+      },
+    }
+    const mockCanvas = {
+      backgroundImage: null,
+      getObjects: () => [baseImage],
+      remove: vi.fn(),
+      add: vi.fn(),
+      discardActiveObject: vi.fn(),
+      renderAll: vi.fn(),
+    }
+    const setArtboardDimension = vi.fn()
+    const editor = {
+      getCanvas: () => mockCanvas,
+      _graphics: {
+        setArtboardDimension,
+        adjustCanvasDimension: vi.fn(),
+      },
+    }
+
+    const result = await applyVectorDataToTui(editor, {
+      objects: [{
+        type: 'image',
+        src: 'blob:https://127.0.0.1:2269/fbd78a61-4839-456d-b4ce-265c9e4fd6aa',
+        left: 300,
+        top: 400,
+        width: 800,
+        height: 600,
+        scaleX: 1,
+        scaleY: 1,
+        angle: 90,
+        originX: 'center',
+        originY: 'center',
+      }],
+      version: '4.6.0',
+    })
+
+    expect(result).toBe(true)
+    expect(enliven).not.toHaveBeenCalled()
+    expect(mockCanvas.remove).not.toHaveBeenCalled()
+    expect(baseImage.set).toHaveBeenCalledWith(expect.objectContaining({
+      angle: 90,
+      left: 300,
+      top: 400,
+      originX: 'center',
+      originY: 'center',
+    }))
+    expect(setArtboardDimension).toHaveBeenCalledWith({
+      width: 600,
+      height: 800,
+    })
+  })
 })

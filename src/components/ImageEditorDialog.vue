@@ -174,6 +174,7 @@ import {
 import {
   calculateDialogSize,
   getEditorShortcutAction,
+  isEditorCanvasImageReady,
   prepareCanvasExport,
   resetCanvasObjects,
   trimAndScaleDataUrl,
@@ -435,7 +436,7 @@ async function waitForEditorImageLoaded(editor: any, maxWaitMs = 3000): Promise<
   const start = Date.now()
   while (Date.now() - start < maxWaitMs) {
     const canvas = getFabricCanvasFromTui(editor)
-    if (canvas && canvas.backgroundImage && (canvas.backgroundImage.width || 0) > 0) {
+    if (isEditorCanvasImageReady(canvas)) {
       await new Promise((r) => setTimeout(r, 80))
       return true
     }

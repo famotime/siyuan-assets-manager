@@ -26,6 +26,7 @@ import {
   extractDataUrlMime,
   getEditorShortcutAction,
   getNonTransparentBoundingBox,
+  isEditorCanvasImageReady,
   prepareCanvasExport,
   resetCanvasObjects,
   trimAndScaleDataUrl,
@@ -326,6 +327,30 @@ describe('image editor helpers', () => {
         multiplier: 2,
       })
     })
+
+    it('keeps pixel density from the unrotated image when the visual box was rotated', () => {
+      const bounds = calculateCanvasExportBounds(
+        {
+          left: 0,
+          top: 0,
+          width: 600,
+          height: 800,
+        },
+        [],
+        {
+          width: 800,
+          height: 600,
+        },
+        1,
+      )
+      expect(bounds).toEqual({
+        left: 0,
+        top: 0,
+        width: 600,
+        height: 800,
+        multiplier: 1,
+      })
+    })
   })
 
   describe('getNonTransparentBoundingBox', () => {
@@ -407,6 +432,56 @@ describe('image editor helpers', () => {
         quality: 1,
       })
     })
+
+    it('exports the fitted bounding box of a center-origin rotated image', () => {
+      const baseImage = {
+        type: 'image',
+        isBaseLayer: true,
+        left: 300,
+        top: 400,
+        width: 800,
+        height: 600,
+        scaleX: 1,
+        scaleY: 1,
+        angle: 90,
+        originX: 'center',
+        originY: 'center',
+        getBoundingRect: () => ({
+          left: 0,
+          top: 0,
+          width: 600,
+          height: 800,
+        }),
+      }
+      let passedOptions: any = null
+      const mockEditorInstance = {
+        _graphics: {
+          getCanvas: () => ({
+            backgroundImage: null,
+            getObjects: () => [baseImage],
+            toDataURL: (opts: any) => {
+              passedOptions = opts
+              return 'data:image/png;base64,rotated'
+            },
+          }),
+        },
+      }
+
+      const res = exportEditorCanvasDataUrl(mockEditorInstance, {
+        width: 800,
+        height: 600,
+      })
+      expect(res).toBe('data:image/png;base64,rotated')
+      expect(passedOptions).toEqual({
+        left: 0,
+        top: 0,
+        width: 600,
+        height: 800,
+        multiplier: 1,
+        format: 'png',
+        quality: 1,
+      })
+    })
   })
 
   describe('resetCanvasObjects', () => {
@@ -443,6 +518,55 @@ describe('image editor helpers', () => {
       expect(objects).toEqual([bgImage, cropzone])
       expect(activeDiscarded).toBe(true)
       expect(rendered).toBe(true)
+    })
+
+    it('keeps the layer-mode base image while removing stickers and annotations', () => {
+      const base = {
+        type: 'image',
+        isBaseLayer: true,
+      }
+      const sticker = { type: 'image' }
+      const rect = { type: 'rect' }
+      const objects = [base, sticker, rect]
+      const removed: any[] = []
+      const canvas = {
+        backgroundImage: null,
+        getObjects: () => objects.slice(),
+        remove: (obj: any) => {
+          removed.push(obj)
+          const idx = objects.indexOf(obj)
+          if (idx !== -1) objects.splice(idx, 1)
+        },
+        discardActiveObject: () => {},
+        renderAll: () => {},
+      }
+
+      expect(resetCanvasObjects(canvas)).toBe(2)
+      expect(removed).toEqual([sticker, rect])
+      expect(objects).toEqual([base])
+    })
+  })
+
+  describe('isEditorCanvasImageReady', () => {
+    it('accepts either a background image or a layer-mode base image', () => {
+      expect(isEditorCanvasImageReady(null)).toBe(false)
+      expect(isEditorCanvasImageReady({
+        backgroundImage: { width: 10 },
+      })).toBe(true)
+      expect(isEditorCanvasImageReady({
+        backgroundImage: null,
+        getObjects: () => [{
+          type: 'image',
+          width: 20,
+        }],
+      })).toBe(true)
+      expect(isEditorCanvasImageReady({
+        backgroundImage: null,
+        getObjects: () => [{
+          type: 'rect',
+          width: 20,
+        }],
+      })).toBe(false)
     })
   })
 

@@ -29,11 +29,37 @@ export interface IAssetReEditMetadata {
 }
 
 /**
+ * 底图图层的可逆变换。只记录几何与画板尺寸，不记录像素或会话 blob 地址。
+ * 再次编辑时用原始底图套用这份变换，而不是重新加载一张图片。
+ */
+export interface IBaseImageState {
+  left: number
+  top: number
+  width?: number
+  height?: number
+  scaleX: number
+  scaleY: number
+  angle: number
+  originX?: string
+  originY?: string
+  flipX?: boolean
+  flipY?: boolean
+  cropX?: number
+  cropY?: number
+  artboard?: {
+    width: number
+    height: number
+  }
+}
+
+/**
  * 矢量图层载荷结构
  */
 export interface IVectorLayerData {
   objects: any[]
   version?: string
+  /** 底图旋转、缩放、贴合画板后的变换；没有底图图层时省略 */
+  baseImage?: IBaseImageState
 }
 
 /**

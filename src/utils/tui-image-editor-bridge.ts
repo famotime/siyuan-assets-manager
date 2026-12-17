@@ -1,4 +1,7 @@
-import type { IVectorLayerData } from '../types/reedit'
+import type {
+  IBaseImageState,
+  IVectorLayerData,
+} from '../types/reedit'
 import ImageEditorModule from 'tui-image-editor'
 import { t } from '@/i18n'
 import {
@@ -127,6 +130,230 @@ export function getFabricCanvasFromTui(editorInstance: any): any {
 }
 
 /**
+ * 会话内 createObjectURL 得到的地址会在编辑器关闭时失效，不能写入二次编辑元数据。
+ */
+export function isEphemeralObjectUrl(src: unknown): boolean {
+  return typeof src === 'string' && src.startsWith('blob:')
+}
+
+function resolveArtboardSize(editorInstance: any): { width: number, height: number } | undefined {
+  const graphics = editorInstance?._graphics
+  const artboard = editorInstance?.getArtboard?.()
+    || graphics?.getArtboard?.()
+    || editorInstance?.getCanvasSize?.()
+    || graphics?.getCanvasSize?.()
+  if (!artboard || !(artboard.width > 0) || !(artboard.height > 0)) {
+    return undefined
+  }
+  return {
+    width: Math.round(artboard.width),
+    height: Math.round(artboard.height),
+  }
+}
+
+/**
+ * 图层模式的初始底图是普通 image。优先认 isBaseLayer，其次认图形层当前主图。
+ */
+function resolvePrimaryImageObject(editorInstance: any, fabricCanvas: any, objects: any[]): any {
+  const flagged = objects.find((obj) => obj?.isBaseLayer && obj?.type === 'image' && obj !== fabricCanvas?.backgroundImage)
+  if (flagged) return flagged
+
+  const graphics = editorInstance?._graphics
+  const fromGraphics = graphics?.getCanvasImage?.() || graphics?.getPrimaryImageObject?.()
+  if (
+    fromGraphics
+    && fromGraphics !== fabricCanvas?.backgroundImage
+    && objects.includes(fromGraphics)
+  ) {
+    return fromGraphics
+  }
+
+  return objects.find((obj) => obj?.type === 'image' && obj !== fabricCanvas?.backgroundImage) || null
+}
+
+function readPositive(value: unknown, fallback: number): number {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : fallback
+}
+
+/**
+ * 只抄几何变换。src 往往是本次会话的 blob 地址，不能进入元数据。
+ */
+export function readBaseImageState(obj: any, artboard?: { width: number, height: number }): IBaseImageState | null {
+  if (!obj) return null
+  const state: IBaseImageState = {
+    left: typeof obj.left === 'number' && Number.isFinite(obj.left) ? obj.left : 0,
+    top: typeof obj.top === 'number' && Number.isFinite(obj.top) ? obj.top : 0,
+    scaleX: readPositive(obj.scaleX, 1),
+    scaleY: readPositive(obj.scaleY, 1),
+    angle: typeof obj.angle === 'number' && Number.isFinite(obj.angle) ? obj.angle : 0,
+  }
+  if (typeof obj.width === 'number' && obj.width > 0) state.width = obj.width
+  if (typeof obj.height === 'number' && obj.height > 0) state.height = obj.height
+  if (typeof obj.originX === 'string' && obj.originX) state.originX = obj.originX
+  if (typeof obj.originY === 'string' && obj.originY) state.originY = obj.originY
+  if (obj.flipX) state.flipX = true
+  if (obj.flipY) state.flipY = true
+  if (typeof obj.cropX === 'number' && obj.cropX !== 0) state.cropX = obj.cropX
+  if (typeof obj.cropY === 'number' && obj.cropY !== 0) state.cropY = obj.cropY
+  if (artboard) state.artboard = artboard
+  return state
+}
+
+/**
+ * 把用户另贴的图片从 blob 地址收成 data URL。底图像素由原始文件承担，不走这里。
+ */
+function captureImageDataUrl(obj: any): string | null {
+  try {
+    const el = obj?.getElement?.() || obj?._element || obj?._originalElement
+    if (!el) return null
+    if (typeof el.toDataURL === 'function' && String(el.tagName || '').toUpperCase() === 'CANVAS') {
+      return el.toDataURL('image/png')
+    }
+    const width = el.naturalWidth || el.width
+    const height = el.naturalHeight || el.height
+    if (!width || !height || typeof document === 'undefined') return null
+    const canvas = document.createElement('canvas')
+    canvas.width = width
+    canvas.height = height
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return null
+    ctx.drawImage(el, 0, 0, width, height)
+    return canvas.toDataURL('image/png')
+  } catch {
+    return null
+  }
+}
+
+function axisAlignedSize(width: number, height: number, angle: number): { width: number, height: number } {
+  const rad = (angle * Math.PI) / 180
+  const cos = Math.abs(Math.cos(rad))
+  const sin = Math.abs(Math.sin(rad))
+  return {
+    width: width * cos + height * sin,
+    height: width * sin + height * cos,
+  }
+}
+
+function originOffset(anchor: number, size: number, origin: string | undefined): number {
+  if (origin === 'center') return anchor - size / 2
+  if (origin === 'right' || origin === 'bottom') return anchor - size
+  return anchor
+}
+
+/**
+ * 旧元数据没有画板尺寸时，用底图变换估算贴合后的画板。
+ * 中心原点的旋转包围盒可以这样算；其它原点优先交给 fabric 的 getBoundingRect。
+ */
+function estimateArtboardFromState(state: IBaseImageState): { width: number, height: number } | null {
+  const width = (state.width || 0) * (state.scaleX || 1)
+  const height = (state.height || 0) * (state.scaleY || 1)
+  if (width <= 0 || height <= 0) return null
+  const aabb = axisAlignedSize(width, height, state.angle || 0)
+  const left = originOffset(state.left || 0, aabb.width, state.originX)
+  const top = originOffset(state.top || 0, aabb.height, state.originY)
+  return {
+    width: Math.max(1, Math.round(Math.max(left, 0) + aabb.width)),
+    height: Math.max(1, Math.round(Math.max(top, 0) + aabb.height)),
+  }
+}
+
+function artboardCovering(bounds: { left?: number, top?: number, width?: number, height?: number } | null): { width: number, height: number } | null {
+  if (!bounds || !(bounds.width && bounds.width > 0) || !(bounds.height && bounds.height > 0)) {
+    return null
+  }
+  const left = bounds.left || 0
+  const top = bounds.top || 0
+  return {
+    width: Math.max(1, Math.round(Math.max(left, 0) + bounds.width)),
+    height: Math.max(1, Math.round(Math.max(top, 0) + bounds.height)),
+  }
+}
+
+function applyBaseImageState(
+  editorInstance: any,
+  fabricCanvas: any,
+  primary: any,
+  state: IBaseImageState,
+): boolean {
+  const img = primary || resolvePrimaryImageObject(editorInstance, fabricCanvas, fabricCanvas?.getObjects?.() || [])
+  if (!img || typeof img.set !== 'function') {
+    warn('[tui-bridge] 还原底图变换时找不到底图图层')
+    return false
+  }
+
+  const patch: Record<string, unknown> = {
+    left: state.left,
+    top: state.top,
+    scaleX: readPositive(state.scaleX, img.scaleX || 1),
+    scaleY: readPositive(state.scaleY, img.scaleY || 1),
+    angle: state.angle || 0,
+    flipX: Boolean(state.flipX),
+    flipY: Boolean(state.flipY),
+  }
+  if (state.originX) patch.originX = state.originX
+  if (state.originY) patch.originY = state.originY
+  if (typeof state.width === 'number' && state.width > 0) patch.width = state.width
+  if (typeof state.height === 'number' && state.height > 0) patch.height = state.height
+  if (typeof state.cropX === 'number') patch.cropX = state.cropX
+  if (typeof state.cropY === 'number') patch.cropY = state.cropY
+  img.set(patch)
+  if (typeof img.setCoords === 'function') {
+    img.setCoords()
+  }
+
+  const explicit = state.artboard && state.artboard.width > 0 && state.artboard.height > 0
+    ? {
+        width: Math.round(state.artboard.width),
+        height: Math.round(state.artboard.height),
+      }
+    : null
+  let measured: { width: number, height: number } | null = null
+  if (!explicit && typeof img.getBoundingRect === 'function') {
+    try {
+      measured = artboardCovering(img.getBoundingRect(true, true))
+    } catch {
+      measured = null
+    }
+  }
+  const artboard = explicit || measured || estimateArtboardFromState(state)
+  const graphics = editorInstance?._graphics
+  if (artboard && typeof graphics?.setArtboardDimension === 'function') {
+    graphics.setArtboardDimension(artboard)
+    if (typeof graphics.adjustCanvasDimension === 'function') {
+      graphics.adjustCanvasDimension()
+    }
+  }
+  if (typeof fabricCanvas?.renderAll === 'function') {
+    fabricCanvas.renderAll()
+  }
+  return true
+}
+
+function splitRestorableObjects(vectorData: IVectorLayerData): {
+  rest: any[]
+  baseState: IBaseImageState | null
+  skippedEphemeral: number
+} {
+  let legacyBase: any = null
+  let skippedEphemeral = 0
+  const rest: any[] = []
+  for (const raw of vectorData.objects) {
+    if (raw?.type === 'image' && isEphemeralObjectUrl(raw.src)) {
+      skippedEphemeral++
+      if (!legacyBase) legacyBase = raw
+      continue
+    }
+    rest.push(raw)
+  }
+  const baseState = vectorData.baseImage || (legacyBase ? readBaseImageState(legacyBase) : null)
+  return {
+    rest,
+    baseState,
+    skippedEphemeral,
+  }
+}
+
+/**
  * 从 TUI Image Editor 实例中抽取纯矢量标注图层（彻底排除底图与临时裁剪框）
  */
 export function extractVectorDataFromTui(editorInstance: any): IVectorLayerData | null {
@@ -137,8 +364,8 @@ export function extractVectorDataFromTui(editorInstance: any): IVectorLayerData 
   }
 
   try {
-    // 仅排除真正的背景底图；用户手动贴入的 image 对象（sticker/icon）必须保留，
-    // 不能以"第一个 image 对象"作兜底，否则会误删用户图层
+    // 背景底图和初始底图图层都不进矢量数据：底图像素在原始文件里，这里只留变换。
+    // 用户手动贴入的 image（sticker）仍然保留，但会话 blob 地址要收成 data URL。
     const bgImage = fabricCanvas.backgroundImage
 
     const allObjects: any[] = fabricCanvas.getObjects ? fabricCanvas.getObjects() : []
@@ -154,27 +381,42 @@ export function extractVectorDataFromTui(editorInstance: any): IVectorLayerData 
       }
     })
 
-    // 过滤排除背景底图和裁剪框
+    const primary = resolvePrimaryImageObject(editorInstance, fabricCanvas, allObjects)
+    const baseImage = primary ? readBaseImageState(primary, resolveArtboardSize(editorInstance)) : null
+
+    // 过滤排除背景底图、初始底图和裁剪框
     const vectorObjects = allObjects.filter((obj) => {
-      if (obj === bgImage) return false
+      if (obj === bgImage || obj === primary) return false
       if (obj?.type === 'cropzone') return false
-      // 如果某 image 对象不是背景底图（如用户贴的 sticker/icon），保留
       return true
     })
 
     const serializedObjects = vectorObjects.map((obj) => {
-      if (typeof obj.toObject === 'function') {
-        return obj.toObject(SERIALIZE_PROPERTIES)
+      const raw = typeof obj.toObject === 'function' ? obj.toObject(SERIALIZE_PROPERTIES) : obj
+      if (raw?.type === 'image' && isEphemeralObjectUrl(raw.src)) {
+        const dataUrl = captureImageDataUrl(obj)
+        if (!dataUrl) {
+          warn('[tui-bridge] 跳过无法持久化的临时图片图层')
+          return null
+        }
+        return {
+          ...raw,
+          src: dataUrl,
+        }
       }
-      return obj
-    })
+      return raw
+    }).filter((obj) => obj != null)
 
     log(`[tui-bridge] 成功抽取 ${serializedObjects.length} 个矢量标注元素`)
 
-    return {
+    const result: IVectorLayerData = {
       objects: serializedObjects,
       version: fabricCanvas.version || '4.6.0',
     }
+    if (baseImage) {
+      result.baseImage = baseImage
+    }
+    return result
   } catch (err) {
     error('[tui-bridge] 抽取矢量图层数据失败:', err)
     return null
@@ -199,15 +441,30 @@ export async function applyVectorDataToTui(
   }
 
   try {
-    // 1. 清空除 background 以外的历史矢量对象
+    // 1. 清空历史矢量对象，但保留背景和当前底图图层（底图变换要套回这块图）
     const existingObjects = fabricCanvas.getObjects ? fabricCanvas.getObjects().slice() : []
+    const primary = resolvePrimaryImageObject(editorInstance, fabricCanvas, existingObjects)
     for (const obj of existingObjects) {
-      if (obj !== fabricCanvas.backgroundImage && obj?.type !== 'cropzone') {
-        fabricCanvas.remove(obj)
+      if (obj === fabricCanvas.backgroundImage || obj === primary || obj?.isBaseLayer || obj?.type === 'cropzone') {
+        continue
       }
+      fabricCanvas.remove(obj)
     }
 
-    if (vectorData.objects.length === 0) {
+    const {
+      rest,
+      baseState,
+      skippedEphemeral,
+    } = splitRestorableObjects(vectorData)
+    if (skippedEphemeral > 0) {
+      warn(`[tui-bridge] 跳过 ${skippedEphemeral} 个已失效的临时图片地址`)
+    }
+    if (baseState) {
+      applyBaseImageState(editorInstance, fabricCanvas, primary, baseState)
+      log('[tui-bridge] 已按持久化变换还原底图')
+    }
+
+    if (rest.length === 0) {
       fabricCanvas.renderAll()
       return true
     }
@@ -263,7 +520,7 @@ export async function applyVectorDataToTui(
     }
 
     // 预处理待反序列化的对象列表，确保所有对象的 type 在 fabric 命名空间中均有合法的构造工厂
-    const safeObjects = vectorData.objects.map((rawObj) => {
+    const safeObjects = rest.map((rawObj) => {
       const obj = { ...rawObj }
       if (obj.type === 'icon' && !fabricLib.Icon) {
         obj.type = 'path'

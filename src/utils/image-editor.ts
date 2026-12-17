@@ -241,12 +241,65 @@ export interface BoundingBox {
 }
 
 /**
- * 根据背景图矩形、标注对象矩形列表及原图物理尺寸，计算精准 100% 原始比例导出的包围盒与倍率
+ * 取对象在画布上的轴对齐可视范围。
+ * 图层模式的底图原点在中心，旋转后 left/top 不再是左上角，必须用 getBoundingRect。
+ * 没有 getBoundingRect 的桩对象仍按未旋转的 left/top + width*scale 计算。
+ */
+export function getFabricObjectExportRect(obj: any): BoundingBox {
+  if (obj && typeof obj.getBoundingRect === 'function') {
+    try {
+      const rect = obj.getBoundingRect(true, true)
+      if (rect && rect.width > 0 && rect.height > 0) {
+        return {
+          left: rect.left || 0,
+          top: rect.top || 0,
+          width: rect.width,
+          height: rect.height,
+        }
+      }
+    } catch {
+      // 个别桩对象的 getBoundingRect 会抛错，回退到未旋转矩形
+    }
+  }
+
+  const scaleX = obj?.scaleX || 1
+  const scaleY = obj?.scaleY || 1
+  return {
+    left: obj?.left || 0,
+    top: obj?.top || 0,
+    width: (obj?.width || 0) * scaleX,
+    height: (obj?.height || 0) * scaleY,
+  }
+}
+
+/**
+ * 导出倍率按底图未旋转的显示宽度计算。
+ * 旋转后再贴合时，轴对齐包围盒的宽高会互换，不能拿它和原图宽度比。
+ */
+export function resolveExportSourceScale(
+  bgImage: any,
+  bgRect: BoundingBox,
+  originalSize: ImageSize,
+): number {
+  const unrotatedWidth = (bgImage?.width || 0) * (bgImage?.scaleX || 1)
+  if (unrotatedWidth > 0 && originalSize.width > 0) {
+    return unrotatedWidth / originalSize.width
+  }
+  if (originalSize.width > 0 && bgRect.width > 0) {
+    return bgRect.width / originalSize.width
+  }
+  return 1
+}
+
+/**
+ * 根据背景图矩形、标注对象矩形列表及原图物理尺寸，计算精准 100% 原始比例导出的包围盒与倍率。
+ * sourceScale 是底图未旋转显示宽度 / 原图像素宽度；旋转后的可视包围盒要单独传入 bgRect。
  */
 export function calculateCanvasExportBounds(
   bgRect: BoundingBox,
   objectBounds: BoundingBox[],
   originalSize: ImageSize,
+  sourceScale?: number,
 ): CanvasExportBounds {
   let minLeft = bgRect.left
   let minTop = bgRect.top
@@ -266,7 +319,9 @@ export function calculateCanvasExportBounds(
   const exportWidth = maxRight - minLeft
   const exportHeight = maxBottom - minTop
 
-  const scale = originalSize.width > 0 ? bgRect.width / originalSize.width : 1
+  const scale = sourceScale && sourceScale > 0
+    ? sourceScale
+    : (originalSize.width > 0 ? bgRect.width / originalSize.width : 1)
   const multiplier = scale > 0 ? 1 / scale : 1
 
   return {
@@ -292,20 +347,16 @@ export function exportEditorCanvasDataUrl(
     const fabricCanvas = graphics?.getCanvas ? graphics.getCanvas() : null
 
     if (fabricCanvas && typeof fabricCanvas.toDataURL === 'function') {
+      const canvasObjects = fabricCanvas.getObjects ? fabricCanvas.getObjects() : []
       const bgImage =
         fabricCanvas.backgroundImage
-        || (fabricCanvas.getObjects ? fabricCanvas.getObjects().find((obj: any) => obj.type === 'image') : null)
+        || canvasObjects.find((obj: any) => obj?.isBaseLayer && obj?.type === 'image')
+        || canvasObjects.find((obj: any) => obj?.type === 'image')
+        || null
 
       let bgRect: BoundingBox
       if (bgImage) {
-        const scaleX = bgImage.scaleX || 1
-        const scaleY = bgImage.scaleY || 1
-        bgRect = {
-          left: bgImage.left || 0,
-          top: bgImage.top || 0,
-          width: (bgImage.width || 0) * scaleX,
-          height: (bgImage.height || 0) * scaleY,
-        }
+        bgRect = getFabricObjectExportRect(bgImage)
       } else {
         bgRect = {
           left: 0,
@@ -329,7 +380,10 @@ export function exportEditorCanvasDataUrl(
         }
       })
 
-      const bounds = calculateCanvasExportBounds(bgRect, objectBounds, originalSize)
+      const sourceScale = bgImage
+        ? resolveExportSourceScale(bgImage, bgRect, originalSize)
+        : undefined
+      const bounds = calculateCanvasExportBounds(bgRect, objectBounds, originalSize, sourceScale)
 
       return fabricCanvas.toDataURL({
         left: bounds.left,
@@ -652,20 +706,42 @@ export function getEditorShortcutAction(e: {
 }
 
 /**
- * 清空画布上的所有矢量标注对象，保留背景底图和裁剪框，并重绘
- * @returns 被移除的对象数量
+ * 图层模式下底图是普通 image 对象，不再挂在 backgroundImage 上。
+ * 重置标注时保留这块底图，避免把正在编辑的原图一起删掉。
  */
+function resolvePreservedBaseImage(fabricCanvas: any): any {
+  if (!fabricCanvas) return null
+  if (fabricCanvas.backgroundImage) return fabricCanvas.backgroundImage
+  const objects = fabricCanvas.getObjects ? fabricCanvas.getObjects() : []
+  return objects.find((obj: any) => obj?.isBaseLayer)
+    || objects.find((obj: any) => obj?.type === 'image')
+    || null
+}
+
+/**
+ * 编辑器底图是否已经可交互。图层模式没有 backgroundImage，底图在对象列表里。
+ */
+export function isEditorCanvasImageReady(canvas: any): boolean {
+  if (!canvas) return false
+  const background = canvas.backgroundImage
+  if (background && (background.width || 0) > 0) return true
+  const objects = typeof canvas.getObjects === 'function' ? canvas.getObjects() : []
+  return objects.some((obj: any) => obj?.type === 'image' && obj !== background && (obj.width || 0) > 0)
+}
+
 export function resetCanvasObjects(fabricCanvas: any): number {
   if (!fabricCanvas) return 0
 
+  const preservedBase = resolvePreservedBaseImage(fabricCanvas)
   const objs = fabricCanvas.getObjects ? fabricCanvas.getObjects().slice() : []
   let removedCount = 0
   for (const obj of objs) {
-    if (obj !== fabricCanvas.backgroundImage && obj?.type !== 'cropzone') {
-      if (typeof fabricCanvas.remove === 'function') {
-        fabricCanvas.remove(obj)
-        removedCount++
-      }
+    if (obj === preservedBase || obj?.isBaseLayer || obj?.type === 'cropzone') {
+      continue
+    }
+    if (typeof fabricCanvas.remove === 'function') {
+      fabricCanvas.remove(obj)
+      removedCount++
     }
   }
 
