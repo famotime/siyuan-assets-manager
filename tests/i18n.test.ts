@@ -11,6 +11,7 @@ import {
   t,
 } from '../src/i18n'
 import enUS from '../src/i18n/en_US.json'
+import localeZhCN from '../src/i18n/tui-locale-zh'
 import zhCN from '../src/i18n/zh_CN.json'
 import { usePlugin } from '../src/utils/plugin-context'
 
@@ -52,6 +53,49 @@ describe('i18n dictionaries', () => {
         [...placeholdersOf(enDict[key])].sort(),
         `placeholder mismatch on "${key}"`,
       ).toEqual([...placeholdersOf(zhDict[key])].sort())
+    }
+  })
+})
+
+describe('tui image editor locale', () => {
+  const layerKeys = [
+    'Layers',
+    'Add Image',
+    'Stitch',
+    'Fit Canvas',
+    'Horizontal Stitch',
+    'Vertical Stitch',
+    'Canvas',
+    'Edit Canvas Size',
+    'Collapse',
+    'Expand Layers',
+    'Hide',
+    'Show',
+    'Lock',
+    'Unlock',
+    'More',
+    'Drag to reorder',
+    'Blend Mode',
+    'Transparent',
+    'White',
+    'Black',
+    'Custom Background',
+    'Align Left',
+    'Align Center',
+    'Align Right',
+    'Align Top',
+    'Align Middle',
+    'Align Bottom',
+    'Delete Layer',
+    'Background',
+  ]
+
+  it('provides Chinese copy for the layer panel when the host UI is Chinese', () => {
+    for (const key of layerKeys) {
+      const value = localeZhCN[key]
+      expect(value, key).toEqual(expect.any(String))
+      expect(value.length, key).toBeGreaterThan(0)
+      expect(value, key).not.toBe(key)
     }
   })
 })
