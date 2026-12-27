@@ -960,5 +960,47 @@ describe('siyuan asset database helpers', () => {
     expect(assetsMap.get('root_banner.png')?.refCount).toBe(1)
     expect(assetsMap.get('root_banner.png')?.references[0].id).toBe('block-rel')
   })
+
+  it('attaches references to spaced filenames instead of creating truncated missing entries', async () => {
+    const {
+      createAssetInfoMap,
+      attachBlockReferences,
+    } = await import('../src/utils/siyuan-db')
+
+    const spacedName = '2024xxx 1-2025yyy-1id1h19.webp'
+    const files = [
+      {
+        name: spacedName,
+        size: 1234,
+        updated: 1,
+        isDir: false,
+      },
+    ]
+    const assetsMap = createAssetInfoMap(files)
+
+    attachBlockReferences(assetsMap, [
+      {
+        id: 'block-space-md',
+        root_id: 'doc-1',
+        box: 'box-1',
+        content: '',
+        markdown: `![img](assets/${spacedName})`,
+        path: '/doc1.sy',
+      },
+      {
+        id: 'block-space-ial',
+        root_id: 'doc-2',
+        box: 'box-1',
+        content: '',
+        markdown: '',
+        ial: `{: custom-data-assets="assets/${spacedName}"}`,
+        path: '/doc2.sy',
+      },
+    ])
+
+    expect(assetsMap.has('2024xxx')).toBe(false)
+    expect(assetsMap.get(spacedName)?.isMissing).toBeUndefined()
+    expect(assetsMap.get(spacedName)?.refCount).toBe(2)
+  })
 })
 

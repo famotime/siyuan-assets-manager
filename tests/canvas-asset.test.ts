@@ -108,6 +108,37 @@ describe('canvas-asset module', () => {
       expect(result.canvasAssetRefs.has('inline.png')).toBe(true)
       expect(result.canvasAssetRefs.has('nested-pasted.jpg')).toBe(true)
     })
+
+    it('preserves literal spaces in global and dedicated canvas asset filenames', () => {
+      const spacedGlobal = '2024xxx 1-2025yyy-1id1h19.webp'
+      const spacedCanvas = 'diagram 1-final.png'
+      const canvasJson = {
+        nodes: [
+          {
+            id: 'node-file-spaced-global',
+            type: 'file',
+            file: `assets/${spacedGlobal}`,
+          },
+          {
+            id: 'node-file-spaced-canvas',
+            type: 'file',
+            file: `/data/storage/petal/siyuan-canvas/demo.assets/${spacedCanvas}`,
+          },
+          {
+            id: 'node-text-spaced',
+            type: 'text',
+            text: `![g](assets/${spacedGlobal} "title") ![c](<demo.assets/${spacedCanvas}> "cap")`,
+          },
+        ],
+      }
+
+      const result = extractReferencesFromCanvasData(canvasJson, '/data/storage/petal/siyuan-canvas/demo.canvas')
+
+      expect(result.globalAssetRefs.has(spacedGlobal)).toBe(true)
+      expect(result.globalAssetRefs.has('2024xxx')).toBe(false)
+      expect(result.canvasAssetRefs.has(spacedCanvas)).toBe(true)
+      expect(result.canvasAssetRefs.has(`demo.assets/${spacedCanvas}`)).toBe(true)
+    })
   })
 
   describe('resolveCatalogPipeline with Canvas integration', () => {

@@ -9,7 +9,10 @@ import {
   removeFile,
   sql,
 } from '../api'
-import { extractAssetNamesFromMarkdown } from './asset-markdown'
+import {
+  extractAssetNamesFromMarkdown,
+  stripMarkdownLinkTitle,
+} from './asset-markdown'
 import {
   isIgnoredSystemAsset,
 } from './asset-model'
@@ -122,10 +125,10 @@ export function extractReferencesFromCanvasData(
   function addGlobalRef(rawAssetStr: string, nodeId: string, nodeType: string) {
     if (!rawAssetStr || /\.assets[/\\]/i.test(rawAssetStr)) return
     const cleanStr = rawAssetStr.trim()
-    // 匹配 assets/xxx 或 /data/assets/xxx
-    const match = cleanStr.match(/(?:^|\/|\b)(?:data\/)?assets\/([^?#)"'\s]+)/i)
+    // 匹配 assets/xxx 或 /data/assets/xxx（保留文件名中的字面空格）
+    const match = cleanStr.match(/(?:^|\/|\b)(?:data\/)?assets\/([^?#)"']+)/i)
     if (match && match[1]) {
-      const assetName = match[1].replace(/^\/+/, '')
+      const assetName = match[1].trim().replace(/^\/+/, '')
       if (assetName && !isIgnoredSystemAsset(assetName)) {
         let refs = globalAssetRefs.get(assetName)
         if (!refs) {
@@ -159,10 +162,10 @@ export function extractReferencesFromCanvasData(
     if (baseName) {
       canvasAssetRefs.add(baseName)
     }
-    // 匹配 xxx.assets/yyy.png 相对片段
-    const segmentMatch = cleanStr.match(/([^/\\]+\.assets[/\\][^?#)"'\s]+)/i)
+    // 匹配 xxx.assets/yyy.png 相对片段（保留文件名中的字面空格）
+    const segmentMatch = cleanStr.match(/([^/\\]+\.assets[/\\][^?#)"']+)/i)
     if (segmentMatch && segmentMatch[1]) {
-      canvasAssetRefs.add(segmentMatch[1].replace(/\\/g, '/'))
+      canvasAssetRefs.add(segmentMatch[1].trim().replace(/\\/g, '/'))
     }
     // 补充不带 data/ 前缀的路径
     const withoutData = norm.replace(/^\/?data\//, '')
@@ -201,7 +204,8 @@ export function extractReferencesFromCanvasData(
       // 2.2 提取包含 .assets/ 的图片链接或 HTML img 标签
       const assetMatches = textContent.matchAll(/!\[[^\]]*\]\(([^)]+)\)|<img[^>]+src=["']([^"']+)["']/gi)
       for (const m of assetMatches) {
-        const link = (m[1] || m[2] || '').trim().split(/\s+/)[0]
+        const rawLink = (m[1] || m[2] || '').trim()
+        const link = m[1] ? stripMarkdownLinkTitle(rawLink) : rawLink
         if (/\.assets[/\\]/i.test(link)) {
           addCanvasAssetRef(link)
         } else if (/(?:^|\/)(?:data\/)?assets\//i.test(link)) {

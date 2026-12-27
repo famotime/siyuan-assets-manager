@@ -118,39 +118,84 @@ const ASSET_PREFIX_REGEX_STR = '(?:(?:\\.\\.\\/|\\.\\/|\\/|%2e%2e\\/|%2E%2E\\/)+
 // 下方统一用 matchAll 消费（内部克隆正则，不共享 lastIndex），模块级复用安全
 const QUOTED_PATH_REGEX = new RegExp(`(["'])(${ASSET_PREFIX_REGEX_STR}assets\\/(?:(?!\\1)[^\\r\\n])+?)\\1`, 'gi')
 const CSS_URL_REGEX = new RegExp(`url\\(\\s*(?:['"]?)((?:${ASSET_PREFIX_REGEX_STR}|(?:\\/data\\/))assets\\/[^'")]+?)(?:['"]?)\\s*\\)`, 'gi')
-const ANNOT_SYNTAX_REGEX = new RegExp(`<<\\s*(${ASSET_PREFIX_REGEX_STR}assets\\/[^\\s"]+?)(?:\\s+"[^"]*")?\\s*>>`, 'gi')
+const ANNOT_SYNTAX_REGEX = new RegExp(`<<\\s*(${ASSET_PREFIX_REGEX_STR}assets\\/[^\\r\\n>]+)>>`, 'gi')
 const BARE_PATH_REGEX = new RegExp(`(?:^|[\\s<])(${ASSET_PREFIX_REGEX_STR}assets\\/[^\\s"'\\]\\?#>]+)`, 'gi')
+const ASSET_LIST_SPLIT_REGEX = new RegExp(`[\\s,]+(?=${ASSET_PREFIX_REGEX_STR}assets\\/)`, 'i')
+
+/**
+ * 剥离 Markdown 链接目标中的尖括号包裹与可选引号 title（如 `"image title"` / `'single title'`），
+ * 同时保留文件名内部合法的字面空格（如 `assets/2024xxx 1-2025yyy-1id1h19.webp`）。
+ */
+export function stripMarkdownLinkTitle(rawTarget: string): string {
+  const trimmed = (rawTarget || '').trim()
+  if (!trimmed) return ''
+
+  // CommonMark 尖括号目标：<assets/space name.png> 或 <assets/space name.png> "title"
+  if (trimmed.startsWith('<')) {
+    const closeIdx = trimmed.indexOf('>')
+    if (closeIdx > 1) {
+      return trimmed.slice(1, closeIdx).trim()
+    }
+  }
+
+  return trimmed
+    .replace(/\s+(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')\s*$/, '')
+    .trim()
+}
+
+/**
+ * 拆分多值资源列表属性（如 `custom-data-assets-list="assets/a.png assets/b.png,assets/c.png"`），
+ * 仅在空白/逗号后紧跟新的 `assets/` 前缀时才切分，避免拆碎单个含空格或逗号的文件名。
+ */
+function splitAssetListValue(rawValue: string): string[] {
+  if (!rawValue) return []
+  return rawValue
+    .split(ASSET_LIST_SPLIT_REGEX)
+    .map((part) => part.trim())
+    .filter(Boolean)
+}
 
 export function extractAssetNamesFromMarkdown(markdown: string): string[] {
   if (!markdown) return []
   const assets: string[] = []
 
-  // 1. 常规 Markdown 括号链接：](...)，支持相对前缀、点路径导航与参数
-  for (const raw of extractMarkdownLinkAssets(markdown)) {
+  // 1. 常规 Markdown 括号链接：](...)，支持相对前缀、点路径导航、参数、尖括号与含空格文件名
+  const mdLinkResult = extractMarkdownLinkAssets(markdown)
+  for (const raw of mdLinkResult.assets) {
     assets.push(...cleanAndDecodeAssetName(raw))
   }
 
   // 解码 HTML 实体（针对 IAL 属性中的 title-img、inline-memo 等）
+  // 屏蔽已识别的引号路径、CSS url(...)、PDF 标注与 Markdown 链接目标，
+  // 防止第 5 步裸路径正则在已完整提取的含空格路径内部二次匹配出截断残渣（如 `2024xxx`、`my`）
   const normalized = unescapeHtmlEntities(markdown)
+  let bareSource = unescapeHtmlEntities(mdLinkResult.maskedMarkdown)
 
   // 2. 引号包裹的路径（HTML 属性形式，如 src="...assets/x.png", poster="...", data-assets="..."）
-  // 允许文件名包含另一种引号（如双引号包裹中含单引号 "assets/it's.png"）
+  // 允许文件名包含另一种引号（如双引号包裹中含单引号 "assets/it's.png"）与字面空格
   for (const quotedMatch of normalized.matchAll(QUOTED_PATH_REGEX)) {
-    assets.push(...cleanAndDecodeAssetName(quotedMatch[2]))
+    // JSON 字符串内转义引号（如 \"assets/x.png\"）会让捕获组末尾多出一个反斜杠
+    const rawQuoted = quotedMatch[2].replace(/\\$/, '')
+    for (const item of splitAssetListValue(rawQuoted)) {
+      assets.push(...cleanAndDecodeAssetName(item))
+    }
   }
+  bareSource = bareSource.replace(QUOTED_PATH_REGEX, ' ')
 
   // 3. CSS url(...) 形式（如 background-image: url("...assets/x.png") 或 url(/data/assets/x.png)）
   for (const urlMatch of normalized.matchAll(CSS_URL_REGEX)) {
     assets.push(...cleanAndDecodeAssetName(urlMatch[1]))
   }
+  bareSource = bareSource.replace(CSS_URL_REGEX, ' ')
 
-  // 4. 思源标注形如 <<...assets/doc.pdf/... "anchor">>
+  // 4. 思源标注形如 <<...assets/doc.pdf/... "anchor">>（支持 PDF 文件名含空格，复用 stripMarkdownLinkTitle 剥离锚文本）
   for (const annotMatch of normalized.matchAll(ANNOT_SYNTAX_REGEX)) {
-    assets.push(...cleanAndDecodeAssetName(annotMatch[1]))
+    assets.push(...cleanAndDecodeAssetName(stripMarkdownLinkTitle(annotMatch[1])))
   }
+  bareSource = bareSource.replace(ANNOT_SYNTAX_REGEX, ' ')
 
-  // 5. 裸路径：认行首/空白/思源标注分隔的情形
-  for (const bareMatch of normalized.matchAll(BARE_PATH_REGEX)) {
+  // 5. 裸路径：仅认前 4 步未覆盖到的行首/空白/思源标注分隔的情形
+  for (const bareMatch of bareSource.matchAll(BARE_PATH_REGEX)) {
     let rawVal = bareMatch[1]
     if (rawVal.startsWith('<')) {
       rawVal = rawVal.replace(/^<+/, '')
@@ -167,9 +212,6 @@ function cleanAndDecodeAssetName(rawPath: string): string[] {
 
   // 剥离两端可能包裹的引号
   clean = clean.replace(/^['"]+|['"]+$/g, '')
-
-  // 截断空格及后续可能的 title（例如 "image.png" 或 'title'）
-  clean = clean.split(/\s+/)[0] || ''
 
   // 先通过官方归一化处理（若包含相对前缀，归一化为以 assets/ 开头）
   const norm = normalizeAssetScanLinkDest(clean)
@@ -221,8 +263,10 @@ function isExternalLinkTarget(target: string): boolean {
   return target.startsWith('//') || /^[a-z][a-z0-9+.\-]*:/i.test(target)
 }
 
-function extractMarkdownLinkAssets(markdown: string): string[] {
+function extractMarkdownLinkAssets(markdown: string): { assets: string[], maskedMarkdown: string } {
   const assets: string[] = []
+  let maskedMarkdown = ''
+  let copyFrom = 0
   let searchFrom = 0
 
   while (searchFrom < markdown.length) {
@@ -232,14 +276,22 @@ function extractMarkdownLinkAssets(markdown: string): string[] {
     const assetStart = start + 2
     const end = findMarkdownLinkTargetEnd(markdown, assetStart)
     if (end !== -1) {
-      const rawTarget = markdown.slice(assetStart, end).trim()
+      const rawContent = markdown.slice(assetStart, end)
+      const rawTarget = stripMarkdownLinkTitle(rawContent)
       const norm = normalizeAssetScanLinkDest(rawTarget)
+      let matchedAsset = false
       if (norm) {
         assets.push(norm)
+        matchedAsset = true
       } else if (rawTarget.includes('assets/') && !isExternalLinkTarget(rawTarget)) {
         // 兜底仅用于 normalize 拒绝的本地形态（如反斜杠路径）；
         // 外链 URL（协议前缀 / 协议相对）中段的 `assets/...` 不是本地引用，不能提取为资产名
         assets.push(rawTarget)
+        matchedAsset = true
+      }
+      if (matchedAsset) {
+        maskedMarkdown += `${markdown.slice(copyFrom, assetStart)} `
+        copyFrom = end
       }
       searchFrom = end + 1
     } else {
@@ -247,24 +299,58 @@ function extractMarkdownLinkAssets(markdown: string): string[] {
     }
   }
 
-  return assets
+  maskedMarkdown += markdown.slice(copyFrom)
+  return {
+    assets,
+    maskedMarkdown,
+  }
 }
 
 /**
- * 定位 Markdown 链接目标的结束位置（即 `](assets/` 之后第一个"未被括号配平"的 `)`）。
+ * 定位 Markdown 链接目标的结束位置（即 `](` 之后第一个"未被括号配平"的 `)`）。
  *
  * 不能简单地取"后一个字符是空白/`{`/结尾"的 `)`：思源导出的 Markdown 里，
  * 行内图片后面可以直接跟文字、标点或另一张图片（如 `这是![图](assets/x.png)文字`、`![a](assets/x.png)![b](assets/y.png)`），
  * 这类引用会被整条漏掉。
  *
- * 改为按 CommonMark 规则配平括号：文件名本身可以包含 `)`（如 `a(1).png`），
- * 只有深度归零的那个 `)` 才是目标结束符；目标中不允许出现空白，遇到空白同样视为结束。
+ * 同时兼容：
+ * - 文件名自身包含成对括号（如 `a(1).png`）
+ * - 文件名自身包含字面空格（如 `2024xxx 1-2025yyy-1id1h19.webp`）
+ * - CommonMark 尖括号包裹目标（如 `<assets/space name.png>`）
+ * - 链接目标后跟引号包裹的 title（如 `assets/x.png "title (1)"`）
  */
 function findMarkdownLinkTargetEnd(markdown: string, assetStart: number): number {
   let depth = 0
+  let inQuote: '"' | "'" | null = null
+  let inAngleBracket = markdown[assetStart] === '<'
 
-  for (let i = assetStart; i < markdown.length; i++) {
+  for (let i = inAngleBracket ? assetStart + 1 : assetStart; i < markdown.length; i++) {
     const char = markdown[i]
+
+    if (char === '\r' || char === '\n') {
+      return -1
+    }
+
+    if (inAngleBracket) {
+      if (char === '>') {
+        inAngleBracket = false
+      }
+      continue
+    }
+
+    if (inQuote) {
+      if (char === '\\') {
+        i++
+      } else if (char === inQuote) {
+        inQuote = null
+      }
+      continue
+    }
+
+    if ((char === '"' || char === "'") && i > assetStart && /\s/.test(markdown[i - 1])) {
+      inQuote = char
+      continue
+    }
 
     if (char === '(') {
       depth++
@@ -273,8 +359,6 @@ function findMarkdownLinkTargetEnd(markdown: string, assetStart: number): number
         return i
       }
       depth--
-    } else if (/\s/.test(char)) {
-      return i
     }
   }
 

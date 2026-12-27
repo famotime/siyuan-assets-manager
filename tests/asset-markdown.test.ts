@@ -413,3 +413,59 @@ describe('external URL boundary and prefix safety', () => {
     expect(countAssetOccurrences(markdown, '中文.png')).toBe(1)
   })
 })
+
+describe('asset filenames containing literal spaces', () => {
+  const spacedName = '2024xxx 1-2025yyy-1id1h19.webp'
+
+  it('extracts full filenames with literal spaces across markdown, HTML, IAL, AV JSON, CSS, and PDF annotations', () => {
+    expect(extractAssetNamesFromMarkdown(`![img](assets/${spacedName})`)).toEqual([spacedName])
+    expect(extractAssetNamesFromMarkdown(`![img](assets/${spacedName} "my title")`)).toEqual([spacedName])
+    expect(extractAssetNamesFromMarkdown(`![img](assets/${spacedName} "title (with paren)")`)).toEqual([spacedName])
+    expect(extractAssetNamesFromMarkdown(`![img](assets/${spacedName} 'single title')`)).toEqual([spacedName])
+    expect(extractAssetNamesFromMarkdown(`![img](<assets/${spacedName}>)`)).toEqual([spacedName])
+    expect(extractAssetNamesFromMarkdown(`![img](<assets/${spacedName}> "my title")`)).toEqual([spacedName])
+    expect(extractAssetNamesFromMarkdown(`<img src="assets/${spacedName}" />`)).toEqual([spacedName])
+    expect(extractAssetNamesFromMarkdown(`{: custom-data-assets="assets/${spacedName}"}`)).toEqual([spacedName])
+    expect(extractAssetNamesFromMarkdown(`{"content":"assets/${spacedName}","type":"image"}`)).toEqual([spacedName])
+    expect(extractAssetNamesFromMarkdown(`style="background-image: url(\\"assets/${spacedName}\\")"`)).toEqual([spacedName])
+    expect(extractAssetNamesFromMarkdown(`style='background-image: url("assets/${spacedName}")'`)).toEqual([spacedName])
+    expect(extractAssetNamesFromMarkdown(`style="background-image: url(assets/${spacedName})"`)).toEqual([spacedName])
+    expect(extractAssetNamesFromMarkdown(`title-img="background-image: url(&quot;assets/${spacedName}&quot;)"`)).toEqual([spacedName])
+    expect(extractAssetNamesFromMarkdown('<<assets/my doc 1.pdf/20240101000000-abcdefg "anchor">>')).toEqual(['my doc 1.pdf'])
+  })
+
+  it('keeps percent-encoded spaces, apostrophes, commas, and parenthesized suffixes intact', () => {
+    expect(extractAssetNamesFromMarkdown('![img](assets/2024xxx%201-2025yyy-1id1h19.webp)')).toEqual([
+      '2024xxx%201-2025yyy-1id1h19.webp',
+      spacedName,
+    ])
+    expect(extractAssetNamesFromMarkdown('![img](assets/it\'s a file.png)')).toEqual(["it's a file.png"])
+    expect(extractAssetNamesFromMarkdown('![img](assets/report (1).png)')).toEqual(['report (1).png'])
+    expect(extractAssetNamesFromMarkdown('{: custom-data-assets="assets/my file, v1.png"}')).toEqual(['my file, v1.png'])
+  })
+
+  it('splits multi-value asset list attributes without breaking spaced filenames', () => {
+    expect(extractAssetNamesFromMarkdown('{: custom-data-assets-list="assets/a.png assets/b.png,assets/c.png"}')).toEqual([
+      'a.png',
+      'b.png',
+      'c.png',
+    ])
+    expect(extractAssetNamesFromMarkdown('{: custom-data-assets-list="assets/space 1.png assets/space 2.png"}')).toEqual([
+      'space 1.png',
+      'space 2.png',
+    ])
+  })
+
+  it('does not leak broken markdown links across lines when scanning bare paths', () => {
+    expect(extractAssetNamesFromMarkdown('![broken](assets/a.png\nplain assets/b.png')).toEqual([
+      'b.png',
+    ])
+  })
+
+  it('counts, replaces, and removes filenames with literal spaces', () => {
+    const md = `![img](assets/${spacedName})`
+    expect(countAssetOccurrences(md, spacedName)).toBe(1)
+    expect(replaceAssetInMarkdown(md, spacedName, 'new.webp')).toBe('![img](assets/new.webp)')
+    expect(removeAssetFromMarkdown(md, spacedName)).toBe('')
+  })
+})
