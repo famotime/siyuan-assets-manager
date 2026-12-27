@@ -7,11 +7,11 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "目标版本号（如 v1.0.0 或 1.0.0）"
+        description: 目标版本号（如 v1.0.0 或 1.0.0）
         required: true
         type: string
       draft:
-        description: "是否仅发布为草稿（Draft，需在 GitHub 审核后手工发布）"
+        description: 是否仅发布为草稿（Draft，需在 GitHub 审核后手工发布）
         required: true
         default: true
         type: boolean
