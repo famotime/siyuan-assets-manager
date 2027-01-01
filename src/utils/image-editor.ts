@@ -334,6 +334,33 @@ export function calculateCanvasExportBounds(
 }
 
 /**
+ * 判断编辑器当前是否处于多图图层模式（存在带 sourceAssetPath 的图片图层或 >=2 张独立图片图层）
+ */
+export function isMultiLayerEditorCanvas(editorInstance: any): boolean {
+  const fabricCanvas = getFabricCanvasFromTui(editorInstance)
+  if (!fabricCanvas || typeof fabricCanvas.getObjects !== 'function') {
+    return false
+  }
+  const objects = fabricCanvas.getObjects()
+  if (!Array.isArray(objects)) return false
+
+  let imageCount = 0
+  for (const obj of objects) {
+    if (!obj || obj === fabricCanvas.backgroundImage) continue
+    if (obj.type === 'image') {
+      if (typeof obj.sourceAssetPath === 'string' && obj.sourceAssetPath.length > 0) {
+        return true
+      }
+      imageCount++
+      if (imageCount >= 2) {
+        return true
+      }
+    }
+  }
+  return false
+}
+
+/**
  * 直接从 TUI Image Editor / Fabric Canvas 按 100% 原始比例且无空白背景导出 DataURL
  */
 export function exportEditorCanvasDataUrl(
@@ -343,6 +370,35 @@ export function exportEditorCanvasDataUrl(
   if (!editorInstance) return null
 
   try {
+    if (isMultiLayerEditorCanvas(editorInstance)) {
+      if (typeof editorInstance.toDataURL === 'function') {
+        const multiLayerUrl = editorInstance.toDataURL({
+          format: 'png',
+          quality: 1,
+        })
+        if (multiLayerUrl) {
+          return multiLayerUrl
+        }
+      }
+
+      const graphics = editorInstance._graphics
+      const fabricCanvas = graphics?.getCanvas ? graphics.getCanvas() : null
+      if (fabricCanvas && typeof fabricCanvas.toDataURL === 'function') {
+        const artboard = graphics?.getArtboard?.()
+        const width = artboard?.width > 0 ? artboard.width : (fabricCanvas.getWidth ? fabricCanvas.getWidth() : 0)
+        const height = artboard?.height > 0 ? artboard.height : (fabricCanvas.getHeight ? fabricCanvas.getHeight() : 0)
+        return fabricCanvas.toDataURL({
+          left: 0,
+          top: 0,
+          width,
+          height,
+          multiplier: 1,
+          format: 'png',
+          quality: 1,
+        })
+      }
+    }
+
     const graphics = editorInstance._graphics
     const fabricCanvas = graphics?.getCanvas ? graphics.getCanvas() : null
 
@@ -807,20 +863,27 @@ export async function prepareCanvasExport(
 
   // 3. 抽取纯矢量标注图层
   const vectorData = extractVectorDataFromTui(editorInstance)
+  const isMultiLayer = isMultiLayerEditorCanvas(editorInstance)
 
-  // 4. 导出位图（Fabric 导出失败时回退 raw toDataURL + 分辨率还原）
+  // 4. 导出位图（多图模式按当前 artboard 1:1 导出，单图模式按原图物理比例还原）
   let dataUrl = exportEditorCanvasDataUrl(editorInstance, originalSize)
   if (!dataUrl) {
     const rawDataUrl = typeof editorInstance.toDataURL === 'function' ? editorInstance.toDataURL() : ''
-    let currentImgSize = null
-    try {
-      currentImgSize = typeof editorInstance.getImageSize === 'function' ? editorInstance.getImageSize() : null
-    } catch (e) {}
-    dataUrl = await adjustDataUrlResolution(rawDataUrl, originalSize, currentImgSize)
+    if (isMultiLayer) {
+      dataUrl = rawDataUrl
+    } else {
+      let currentImgSize = null
+      try {
+        currentImgSize = typeof editorInstance.getImageSize === 'function' ? editorInstance.getImageSize() : null
+      } catch (e) {}
+      dataUrl = await adjustDataUrlResolution(rawDataUrl, originalSize, currentImgSize)
+    }
   }
 
-  // 5. Alpha 像素切边与 100% 原始比例重采样
-  dataUrl = await trimAndScaleDataUrl(dataUrl, originalSize)
+  // 5. 单图模式执行 Alpha 像素切边与 100% 原始比例重采样；多图拼接模式保留完整画布结果
+  if (!isMultiLayer) {
+    dataUrl = await trimAndScaleDataUrl(dataUrl, originalSize)
+  }
 
   return {
     dataUrl,

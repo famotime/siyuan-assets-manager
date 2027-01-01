@@ -360,25 +360,28 @@ async function handleGlobalSaveEdited(payload: {
       pushMsg(result.superBlockId ? t('app.superblockEditSaved') : t('app.editSavedSynced'))
 
       // 实时主动刷新当前视口中对应块的图片 DOM，破除 Chromium 内存位图缓存与视觉滞后
+      // 超级块多图模式是新增插入在超级块下方，绝不能替换原超级块内触发图片的 DOM src
       try {
-        const targetIds = new Set<string>()
-        if (payload.blockId) targetIds.add(payload.blockId)
-        if (result.references) {
-          for (const r of result.references) {
-            if (r.id) targetIds.add(r.id)
+        if (!result.superBlockId) {
+          const targetIds = new Set<string>()
+          if (payload.blockId) targetIds.add(payload.blockId)
+          if (result.references) {
+            for (const r of result.references) {
+              if (r.id) targetIds.add(r.id)
+            }
           }
-        }
-        for (const bid of targetIds) {
-          const blockEls = document.querySelectorAll(`[data-node-id="${bid}"]`)
-          blockEls.forEach((blockEl) => {
-            const imgs = blockEl.querySelectorAll('img')
-            imgs.forEach((img) => {
-              const src = img.getAttribute('src') || ''
-              if (src.includes(payload.oldName) || src.includes(result.newName)) {
-                img.src = `/assets/${result.newName}?t=${Date.now()}`
-              }
+          for (const bid of targetIds) {
+            const blockEls = document.querySelectorAll(`[data-node-id="${bid}"]`)
+            blockEls.forEach((blockEl) => {
+              const imgs = blockEl.querySelectorAll('img')
+              imgs.forEach((img) => {
+                const src = img.getAttribute('src') || ''
+                if (src.includes(payload.oldName) || src.includes(result.newName)) {
+                  img.src = `/assets/${result.newName}?t=${Date.now()}`
+                }
+              })
             })
-          })
+          }
         }
       } catch (domErr) {
         error('[App] 刷新页面图片 DOM 缓存失败:', domErr)

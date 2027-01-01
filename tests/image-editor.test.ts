@@ -831,6 +831,57 @@ describe('image editor helpers', () => {
       })).rejects.toThrow('editorInstance is null')
     })
 
+    it('prepareCanvasExport 在多图拼接模式下应直接通过 editorInstance.toDataURL 1:1 导出，不被首图缩放或旧 originalSize 裁切', async () => {
+      const toDataURL = vi.fn().mockReturnValue('data:image/png;base64,STITCHED_RESULT')
+      const mockCanvas = {
+        backgroundImage: null,
+        getObjects: () => [
+          {
+            type: 'image',
+            sourceAssetPath: 'assets/a.png',
+            left: 100,
+            top: 100,
+            width: 200,
+            height: 200,
+            scaleX: 1,
+            scaleY: 1,
+          },
+          {
+            type: 'image',
+            sourceAssetPath: 'assets/b.png',
+            left: 100,
+            top: 300,
+            width: 200,
+            height: 200,
+            scaleX: 1,
+            scaleY: 1,
+          },
+        ],
+      }
+      const mockEditor = {
+        toDataURL,
+        stopDrawingMode: vi.fn(),
+        _graphics: {
+          getCanvas: () => mockCanvas,
+          getArtboard: () => ({
+            width: 200,
+            height: 400,
+          }),
+        },
+      }
+
+      const result = await prepareCanvasExport(mockEditor, {
+        width: 400,
+        height: 200,
+      })
+      expect(toDataURL).toHaveBeenCalledWith({
+        format: 'png',
+        quality: 1,
+      })
+      expect(result.dataUrl).toBe('data:image/png;base64,STITCHED_RESULT')
+      expect(result.vectorData?.imageLayers).toHaveLength(2)
+    })
+
     it('prepareCanvasExport survives exitEditing failures and still returns export data', async () => {
       stubControllableImage()
       vi.useFakeTimers()
