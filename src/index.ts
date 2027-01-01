@@ -21,6 +21,7 @@ import { DEFAULT_HISTORY_LIMIT } from '@/utils/deletion-logger'
 import {
   ALL_IMAGE_EDITOR_TOOLS,
   DEFAULT_IMAGE_EDITOR_TOOLS,
+  syncEditorToolsWithWhitelist,
 } from '@/utils/editor-tools'
 import { resetHostIsolation } from '@/utils/host-isolation'
 import { log } from '@/utils/logger'
@@ -29,6 +30,10 @@ import {
   getBlockIdFromElement,
 } from '@/utils/plugin-entry'
 import { openPluginSettingsDialog } from '@/utils/plugin-settings'
+import {
+  extractSuperBlockImages,
+  findOutermostSuperBlock,
+} from '@/utils/superblock-images'
 import "@/index.scss"
 
 export const ASSETS_MANAGER_TAB_TYPE = "assets_manager_tab"
@@ -69,6 +74,7 @@ export default class AssetsManagerPlugin extends Plugin {
     enableLogging: false,
     openInTab: true,
     imageEditorTools: [...DEFAULT_IMAGE_EDITOR_TOOLS],
+    knownEditorTools: [...DEFAULT_IMAGE_EDITOR_TOOLS],
     deletionHistoryLimit: DEFAULT_HISTORY_LIMIT,
     dedupHashConcurrency: DEFAULT_HASH_CONCURRENCY,
     dedupDecodeConcurrency: DEFAULT_DECODE_CONCURRENCY,
@@ -172,8 +178,14 @@ export default class AssetsManagerPlugin extends Plugin {
     const loaded = await this.loadData("config.json")
     if (loaded) {
       this.settings = Object.assign({}, this.settings, loaded)
-      if (!Array.isArray(this.settings.imageEditorTools)) {
-        this.settings.imageEditorTools = [...DEFAULT_IMAGE_EDITOR_TOOLS]
+      const synced = syncEditorToolsWithWhitelist(
+        Array.isArray(loaded.imageEditorTools) ? loaded.imageEditorTools : undefined,
+        Array.isArray(loaded.knownEditorTools) ? loaded.knownEditorTools : undefined,
+      )
+      this.settings.imageEditorTools = synced.imageEditorTools
+      this.settings.knownEditorTools = synced.knownEditorTools
+      if (synced.changed) {
+        this.saveData("config.json", this.settings).catch(() => {})
       }
       // 老用户 config.json 中无这两个字段，读出来是 undefined。
       // 必须在此补默认：undefined 传进并发池会让池大小失效。
@@ -191,8 +203,11 @@ export default class AssetsManagerPlugin extends Plugin {
       const detail = event.detail
       if (!detail) return
 
+      const outerSuperBlock = findOutermostSuperBlock(detail.element)
+      const superBlockExtract = outerSuperBlock ? extractSuperBlockImages(outerSuperBlock) : null
+
       const assetName = getAssetNameFromElement(detail.element)
-      if (!assetName) {
+      if (!assetName && !superBlockExtract) {
         log("[open-menu-image] 忽略无有效资源的图片元素", detail.element)
         return
       }
@@ -208,6 +223,16 @@ export default class AssetsManagerPlugin extends Plugin {
       const menu = detail.menu || (window as any).siyuan?.menus?.menu
       if (!menu) return
 
+      const triggerName = assetName || superBlockExtract?.images[0]?.name || 'superblock-image'
+      const superBlockSession = superBlockExtract
+        ? {
+            superBlockId: superBlockExtract.superBlockId,
+            triggerName,
+            images: superBlockExtract.images,
+            layoutTree: superBlockExtract.layoutTree,
+          }
+        : undefined
+
       menu.addItem({
         label: t('common.appTitle'),
         icon: "iconAssetsManager",
@@ -217,18 +242,24 @@ export default class AssetsManagerPlugin extends Plugin {
             label: t('menu.editAnnotate'),
             click: () => {
               if ((window as any)._siyuan_assets_manager_open_editor) {
-                (window as any)._siyuan_assets_manager_open_editor(assetName, blockId || undefined)
+                (window as any)._siyuan_assets_manager_open_editor(
+                  triggerName,
+                  blockId || undefined,
+                  superBlockSession,
+                )
               }
             },
           },
-          {
-            label: t('common.rename'),
-            click: () => {
-              if ((window as any)._siyuan_assets_manager_open_rename) {
-                (window as any)._siyuan_assets_manager_open_rename(assetName)
-              }
-            },
-          },
+          ...(assetName
+            ? [{
+                label: t('common.rename'),
+                click: () => {
+                  if ((window as any)._siyuan_assets_manager_open_rename) {
+                    (window as any)._siyuan_assets_manager_open_rename(assetName)
+                  }
+                },
+              }]
+            : []),
         ],
       })
     })

@@ -46,6 +46,7 @@
     v-model:visible="globalEditorVisible"
     :assetName="globalEditorAssetName"
     :blockId="globalEditorBlockId"
+    :superBlockSession="globalEditorSuperBlockSession"
     @save-edited="handleGlobalSaveEdited"
   />
 
@@ -153,6 +154,7 @@
 </template>
 
 <script setup lang="ts">
+import type { ISuperBlockEditSession } from './types/reedit'
 import type { AssetInfo } from './utils/siyuan-db'
 import {
   Check,
@@ -196,6 +198,7 @@ const plugin = usePlugin()
 const globalEditorVisible = ref(false)
 const globalEditorAssetName = ref('')
 const globalEditorBlockId = ref<string | undefined>(undefined)
+const globalEditorSuperBlockSession = ref<ISuperBlockEditSession | null>(null)
 
 // 全局重命名状态
 const globalRenameVisible = ref(false)
@@ -273,10 +276,15 @@ onMounted(() => {
     handleToggleAssetsManager()
   };
 
-  // 暴露全局图片编辑方法，支持传入 blockId
-  (window as any)._siyuan_assets_manager_open_editor = (assetName: string, blockId?: string) => {
+  // 暴露全局图片编辑方法，支持传入 blockId 与超级块多图会话
+  (window as any)._siyuan_assets_manager_open_editor = (
+    assetName: string,
+    blockId?: string,
+    superBlockSession?: ISuperBlockEditSession,
+  ) => {
     globalEditorAssetName.value = assetName
     globalEditorBlockId.value = blockId
+    globalEditorSuperBlockSession.value = superBlockSession || null
     globalEditorVisible.value = true
   };
 
@@ -328,6 +336,7 @@ async function handleGlobalSaveEdited(payload: {
   isReEditMode?: boolean
   originalStoragePath?: string
   originalSize?: { width: number, height: number }
+  superBlockId?: string
 }) {
   const pluginInstance = usePlugin() as any
   try {
@@ -348,7 +357,7 @@ async function handleGlobalSaveEdited(payload: {
     })
 
     if (result.success) {
-      pushMsg(t('app.editSavedSynced'))
+      pushMsg(result.superBlockId ? t('app.superblockEditSaved') : t('app.editSavedSynced'))
 
       // 实时主动刷新当前视口中对应块的图片 DOM，破除 Chromium 内存位图缓存与视觉滞后
       try {

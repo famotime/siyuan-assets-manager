@@ -53,6 +53,35 @@ export interface IBaseImageState {
 }
 
 /**
+ * 多图图层编辑模式下的单个图片图层描述符（用于保存与二次编辑还原）
+ */
+export interface IMultiLayerImageSpec {
+  /** 图层显示名称 */
+  name: string
+  /** 图片来源类型：本地 assets 资产或外部 URL */
+  sourceType: 'asset' | 'external'
+  /** 本地资产路径（如 assets/foo.png）或外部 URL */
+  sourcePath: string
+  /** 原始资产名（sourceType === 'asset' 时有值） */
+  assetName?: string
+  /** 图层几何变换 */
+  left: number
+  top: number
+  width?: number
+  height?: number
+  scaleX: number
+  scaleY: number
+  angle: number
+  originX?: string
+  originY?: string
+  flipX?: boolean
+  flipY?: boolean
+  cropX?: number
+  cropY?: number
+  opacity?: number
+}
+
+/**
  * 矢量图层载荷结构
  */
 export interface IVectorLayerData {
@@ -60,6 +89,28 @@ export interface IVectorLayerData {
   version?: string
   /** 底图旋转、缩放、贴合画板后的变换；没有底图图层时省略 */
   baseImage?: IBaseImageState
+  /** 多图图层模式下各图片图层的还原信息 */
+  imageLayers?: IMultiLayerImageSpec[]
+}
+
+/**
+ * 超级块多图编辑会话描述
+ */
+export interface ISuperBlockEditSession {
+  /** 最外层超级块 ID */
+  superBlockId: string
+  /** 触发点击时选中的图片展示名 */
+  triggerName: string
+  /** 解析出的图片条目列表 */
+  images: Array<{
+    key: string
+    name: string
+    sourceType: 'asset' | 'external'
+    sourcePath: string
+    assetName?: string
+  }>
+  /** 布局树（用于按超级块横排/竖排自动平铺） */
+  layoutTree: any
 }
 
 /**
@@ -72,4 +123,6 @@ export interface IReEditSavePayload {
   vectorData?: IVectorLayerData | null
   isReEditMode?: boolean
   originalStoragePath?: string
+  /** 超级块多图编辑模式：保存时插入到该超级块下方并保留原超级块 */
+  superBlockId?: string
 }

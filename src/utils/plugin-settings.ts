@@ -9,17 +9,17 @@ import {
   sanitizeHistoryLimit,
 } from './deletion-logger'
 import {
-  ALL_IMAGE_EDITOR_TOOLS,
   DEFAULT_IMAGE_EDITOR_TOOLS,
+  getAvailableEditorTools,
   getEditorToolLabel,
 } from './editor-tools'
-import { isEditorMenuEnabled } from './tui-image-editor-bridge'
 
 export interface PluginSettingsData {
   promptOnDeleteOriginal: boolean
   enableLogging: boolean
   openInTab: boolean
   imageEditorTools: string[]
+  knownEditorTools?: string[]
   deletionHistoryLimit: number
   dedupHashConcurrency: number
   dedupDecodeConcurrency: number
@@ -159,7 +159,7 @@ export function buildPluginSettings(plugin: SettingsHostPlugin): Setting {
       grid.className = 'am-setting-tools-grid'
 
       const currentTools = new Set(plugin.settings.imageEditorTools || DEFAULT_IMAGE_EDITOR_TOOLS)
-      const availableTools = ALL_IMAGE_EDITOR_TOOLS.filter((tool) => isEditorMenuEnabled(tool.key))
+      const availableTools = getAvailableEditorTools()
 
       availableTools.forEach((tool) => {
         const chip = document.createElement('label')
@@ -185,9 +185,10 @@ export function buildPluginSettings(plugin: SettingsHostPlugin): Setting {
           } else {
             currentTools.delete(tool.key)
           }
-          plugin.settings.imageEditorTools = ALL_IMAGE_EDITOR_TOOLS
-            .map((tool) => tool.key)
+          plugin.settings.imageEditorTools = availableTools
+            .map((item) => item.key)
             .filter((k) => currentTools.has(k))
+          plugin.settings.knownEditorTools = availableTools.map((item) => item.key)
           plugin.saveData('config.json', plugin.settings)
         })
 

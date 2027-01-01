@@ -1,5 +1,6 @@
 import type {
   IBaseImageState,
+  IMultiLayerImageSpec,
   IVectorLayerData,
 } from '../types/reedit'
 import ImageEditorModule from 'tui-image-editor'
@@ -59,6 +60,12 @@ export const SERIALIZE_PROPERTIES = [
   'borderColor',
   'cornerColor',
   'cornerSize',
+  'layerName',
+  'sourceAssetPath',
+  'flipX',
+  'flipY',
+  'cropX',
+  'cropY',
 ]
 
 /**
@@ -98,12 +105,17 @@ export function isEditorMenuEnabled(menuName: string): boolean {
 }
 
 /**
- * 使用 tui-image-editor 构建期 Feature Flags 过滤可用工具菜单列表
+ * 使用 tui-image-editor 构建期 Feature Flags 获取或过滤可用工具菜单列表
+ * 不传 candidateMenus 时，直接返回 tui-image-editor 当前启用的完整工具白名单
  */
-export function getEnabledEditorMenus(candidateMenus: string[]): string[] {
+export function getEnabledEditorMenus(candidateMenus?: string[]): string[] {
   const Editor = getImageEditor()
   if (typeof Editor?.getEnabledMenus === 'function') {
-    return Editor.getEnabledMenus(candidateMenus)
+    return candidateMenus ? Editor.getEnabledMenus(candidateMenus) : Editor.getEnabledMenus()
+  }
+
+  if (!candidateMenus) {
+    return []
   }
 
   return candidateMenus.filter((menuName) => isEditorMenuEnabled(menuName))
@@ -381,12 +393,56 @@ export function extractVectorDataFromTui(editorInstance: any): IVectorLayerData 
       }
     })
 
-    const primary = resolvePrimaryImageObject(editorInstance, fabricCanvas, allObjects)
-    const baseImage = primary ? readBaseImageState(primary, resolveArtboardSize(editorInstance)) : null
+    const sourceImageObjects = allObjects.filter(
+      (obj) => obj !== bgImage && obj?.type === 'image' && typeof obj?.sourceAssetPath === 'string' && obj.sourceAssetPath.length > 0,
+    )
+    const isMultiLayerMode = sourceImageObjects.length > 0
+    const sourceImageSet = new Set(sourceImageObjects)
 
-    // 过滤排除背景底图、初始底图和裁剪框
+    const primary = isMultiLayerMode ? null : resolvePrimaryImageObject(editorInstance, fabricCanvas, allObjects)
+    const artboardSize = resolveArtboardSize(editorInstance)
+    const baseImage = primary
+      ? readBaseImageState(primary, artboardSize)
+      : (isMultiLayerMode && artboardSize
+          ? {
+              left: 0,
+              top: 0,
+              scaleX: 1,
+              scaleY: 1,
+              angle: 0,
+              artboard: artboardSize,
+            }
+          : null)
+
+    const imageLayers: IMultiLayerImageSpec[] = sourceImageObjects.map((obj) => {
+      const sourcePath = String(obj.sourceAssetPath)
+      const isAsset = sourcePath.startsWith('assets/')
+      const assetName = isAsset ? sourcePath.slice('assets/'.length) : undefined
+      return {
+        name: String(obj.layerName || assetName || 'Image'),
+        sourceType: isAsset ? 'asset' : 'external',
+        sourcePath,
+        ...(assetName ? { assetName } : {}),
+        left: typeof obj.left === 'number' && Number.isFinite(obj.left) ? obj.left : 0,
+        top: typeof obj.top === 'number' && Number.isFinite(obj.top) ? obj.top : 0,
+        ...(typeof obj.width === 'number' && obj.width > 0 ? { width: obj.width } : {}),
+        ...(typeof obj.height === 'number' && obj.height > 0 ? { height: obj.height } : {}),
+        scaleX: readPositive(obj.scaleX, 1),
+        scaleY: readPositive(obj.scaleY, 1),
+        angle: typeof obj.angle === 'number' && Number.isFinite(obj.angle) ? obj.angle : 0,
+        ...(typeof obj.originX === 'string' && obj.originX ? { originX: obj.originX } : {}),
+        ...(typeof obj.originY === 'string' && obj.originY ? { originY: obj.originY } : {}),
+        ...(obj.flipX ? { flipX: true } : {}),
+        ...(obj.flipY ? { flipY: true } : {}),
+        ...(typeof obj.cropX === 'number' && obj.cropX !== 0 ? { cropX: obj.cropX } : {}),
+        ...(typeof obj.cropY === 'number' && obj.cropY !== 0 ? { cropY: obj.cropY } : {}),
+        ...(typeof obj.opacity === 'number' && obj.opacity < 1 ? { opacity: obj.opacity } : {}),
+      }
+    })
+
+    // 过滤排除背景底图、初始底图、已归档多图源图层和裁剪框
     const vectorObjects = allObjects.filter((obj) => {
-      if (obj === bgImage || obj === primary) return false
+      if (obj === bgImage || obj === primary || sourceImageSet.has(obj)) return false
       if (obj?.type === 'cropzone') return false
       return true
     })
@@ -416,6 +472,9 @@ export function extractVectorDataFromTui(editorInstance: any): IVectorLayerData 
     if (baseImage) {
       result.baseImage = baseImage
     }
+    if (imageLayers.length > 0) {
+      result.imageLayers = imageLayers
+    }
     return result
   } catch (err) {
     error('[tui-bridge] 抽取矢量图层数据失败:', err)
@@ -443,9 +502,16 @@ export async function applyVectorDataToTui(
   try {
     // 1. 清空历史矢量对象，但保留背景和当前底图图层（底图变换要套回这块图）
     const existingObjects = fabricCanvas.getObjects ? fabricCanvas.getObjects().slice() : []
-    const primary = resolvePrimaryImageObject(editorInstance, fabricCanvas, existingObjects)
+    const isMultiLayerRestore = Array.isArray(vectorData.imageLayers) && vectorData.imageLayers.length > 0
+    const primary = isMultiLayerRestore ? null : resolvePrimaryImageObject(editorInstance, fabricCanvas, existingObjects)
     for (const obj of existingObjects) {
-      if (obj === fabricCanvas.backgroundImage || obj === primary || obj?.isBaseLayer || obj?.type === 'cropzone') {
+      if (
+        obj === fabricCanvas.backgroundImage
+        || obj === primary
+        || obj?.isBaseLayer
+        || obj?.sourceAssetPath
+        || obj?.type === 'cropzone'
+      ) {
         continue
       }
       fabricCanvas.remove(obj)
@@ -459,9 +525,20 @@ export async function applyVectorDataToTui(
     if (skippedEphemeral > 0) {
       warn(`[tui-bridge] 跳过 ${skippedEphemeral} 个已失效的临时图片地址`)
     }
-    if (baseState) {
+    if (baseState && !isMultiLayerRestore) {
       applyBaseImageState(editorInstance, fabricCanvas, primary, baseState)
       log('[tui-bridge] 已按持久化变换还原底图')
+    } else if (baseState?.artboard && baseState.artboard.width > 0 && baseState.artboard.height > 0) {
+      const graphics = editorInstance?._graphics
+      if (typeof graphics?.setArtboardDimension === 'function') {
+        graphics.setArtboardDimension({
+          width: Math.round(baseState.artboard.width),
+          height: Math.round(baseState.artboard.height),
+        })
+        if (typeof graphics.adjustCanvasDimension === 'function') {
+          graphics.adjustCanvasDimension()
+        }
+      }
     }
 
     if (rest.length === 0) {

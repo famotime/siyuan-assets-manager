@@ -55,11 +55,15 @@ export function decodeHtmlEntities(text: string): string {
 
 /**
  * 校验数据是否符合二次编辑元数据基本结构
+ * 多图合成模式的元数据允许 originalStoragePath 为空（由 vectorData.imageLayers 记录各源图路径）
  */
 export function isValidReEditMetadata(data: any): data is IAssetReEditMetadata {
   if (!data || typeof data !== 'object') return false
   if (typeof data.version !== 'number') return false
-  if (typeof data.originalStoragePath !== 'string' || !data.originalStoragePath) return false
+  const hasImageLayers = Array.isArray(data.vectorData?.imageLayers) && data.vectorData.imageLayers.length > 0
+  if (!hasImageLayers && (typeof data.originalStoragePath !== 'string' || !data.originalStoragePath)) {
+    return false
+  }
   if (typeof data.renderedAssetName !== 'string' || !data.renderedAssetName) return false
   if (!data.canvasSize || typeof data.canvasSize.width !== 'number' || typeof data.canvasSize.height !== 'number') {
     return false

@@ -9,6 +9,7 @@
   "app.deleteOriginalImageMsg": "Image saved as {newName} and references updated.\nMove old image {oldName} to trash?",
   "app.deleteOriginalTitle": "Delete original file",
   "app.editSavedSynced": "Edits saved and synced to all referencing documents!",
+  "app.superblockEditSaved": "Composite image saved and inserted below the superblock!",
   "app.fetchingRefs": "Fetching asset references, please wait...",
   "app.fileNameEmpty": "File name cannot be empty",
   "app.fileNameInvalidChars": "File name cannot contain: \\ / : * ? \" < > |",
@@ -351,6 +352,9 @@
   "editor.confirmReset": "Reset",
   "editor.editImageTitle": "Edit image: {name}",
   "editor.flattenDone": "Layers flattened; this save will be stored as a plain bitmap",
+  "editor.superblockTitle": "Superblock Multi-Layer Edit ({count} images)",
+  "editor.superblockPartialSkipped": "Skipped {count} image(s) due to load or CORS restrictions: {names}",
+  "editor.superblockLoadFailed": "None of the images in the superblock could be loaded",
   "editor.flattenLayersAria": "Flatten layers (convert to plain image, remove re-edit data)",
   "editor.flattenLayersMsg": "Flattening removes re-edit metadata and downgrades the image to a plain bitmap; existing vector elements can no longer be adjusted individually after saving. Flatten now?",
   "editor.flattenLayersTitle": "Flatten layers",
@@ -680,6 +684,7 @@
   "settings.promptOnDeleteOriginalDesc": "Whether to prompt to put the original file into the recycle bin after renaming or saving modified files",
   "settings.promptOnDeleteOriginalTitle": "Prompt before deleting original file",
   "tool.annotation": "Annotate",
+  "tool.compress": "Compress",
   "tool.crop": "Crop",
   "tool.draw": "Draw",
   "tool.eraser": "Eraser",
@@ -692,5 +697,6 @@
   "tool.resize": "Resize",
   "tool.rotate": "Rotate",
   "tool.shape": "Shape",
+  "tool.stitch": "Stitch",
   "tool.text": "Text"
 }

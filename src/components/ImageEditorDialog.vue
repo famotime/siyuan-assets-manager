@@ -15,9 +15,9 @@
         <div style="display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; margin-right: 12px;">
           <h3
             class="editor-header-title"
-            :title="t('editor.editImageTitle', { name: assetName })"
+            :title="dialogTitle"
           >
-            {{ t('editor.editImageTitle', { name: assetName }) }}
+            {{ dialogTitle }}
           </h3>
           <span
             v-if="isReEditMode"
@@ -136,7 +136,12 @@
 </template>
 
 <script setup lang="ts">
-import type { IAssetReEditMetadata } from '../types/reedit'
+import type {
+  IAssetReEditMetadata,
+  IMultiLayerImageSpec,
+  ISuperBlockEditSession,
+  IVectorLayerData,
+} from '../types/reedit'
 import {
   Check,
   Download,
@@ -145,6 +150,7 @@ import {
   X,
 } from 'lucide-vue-next'
 import {
+  computed,
   nextTick,
   onUnmounted,
   ref,
@@ -192,6 +198,10 @@ import {
 } from '../utils/siyuan-block'
 import { getAssetInfoByName } from '../utils/siyuan-db'
 import {
+  computeSuperBlockLayoutPositions,
+  resolveSuperBlockLayerInputs,
+} from '../utils/superblock-images'
+import {
   applyVectorDataToTui,
   extractVectorDataFromTui,
   getEnabledEditorMenus,
@@ -204,9 +214,17 @@ const props = defineProps<{
   visible: boolean
   assetName: string
   blockId?: string
+  superBlockSession?: ISuperBlockEditSession | null
 }>()
 
 const emit = defineEmits(['update:visible', 'save-edited'])
+
+const dialogTitle = computed(() => {
+  if (props.superBlockSession && props.superBlockSession.images.length > 1) {
+    return t('editor.superblockTitle', { count: props.superBlockSession.images.length })
+  }
+  return t('editor.editImageTitle', { name: props.assetName })
+})
 
 const tuiEditorContainer = ref<HTMLElement | null>(null)
 let editorInstance: any = null
@@ -216,6 +234,18 @@ let editorInstance: any = null
 let openSessionToken = 0
 // 当前打开链创建的 Blob ObjectURL：关闭时必须 revoke（否则每次打开泄漏一个位图 URL）
 let activeObjectUrl: string | null = null
+let activeObjectUrls: string[] = []
+
+function revokeActiveObjectUrls() {
+  if (activeObjectUrl) {
+    URL.revokeObjectURL(activeObjectUrl)
+    activeObjectUrl = null
+  }
+  for (const url of activeObjectUrls) {
+    URL.revokeObjectURL(url)
+  }
+  activeObjectUrls = []
+}
 // 保存进行中标志：导出流水线使用 editorInstance，期间关闭/重开会产生
 // 半销毁画布导出或双发 save-edited
 const isSaving = ref(false)
@@ -313,6 +343,86 @@ watch(() => props.visible, async (newVal) => {
     isReEditMode.value = false
     reEditMetadata.value = null
     originalStoragePath.value = ''
+    revokeActiveObjectUrls()
+
+    // 超级块多图编辑模式：一次性导入所有图片为一个个独立图层，按超级块方向自动平铺
+    if (props.superBlockSession && props.superBlockSession.images.length > 1) {
+      const {
+        resolved,
+        failed,
+      } = await resolveSuperBlockLayerInputs(props.superBlockSession.images)
+      if (token !== openSessionToken) {
+        resolved.forEach((r) => {
+          if (r.objectUrlToRevoke) URL.revokeObjectURL(r.objectUrlToRevoke)
+        })
+        return
+      }
+      for (const r of resolved) {
+        if (r.objectUrlToRevoke) activeObjectUrls.push(r.objectUrlToRevoke)
+      }
+      if (failed.length > 0) {
+        pushMsg(
+          t('editor.superblockPartialSkipped', {
+            count: failed.length,
+            names: failed.map((f) => f.name).join(', '),
+          }),
+          4000,
+        )
+      }
+      if (resolved.length === 0) {
+        pushMsg(t('editor.superblockLoadFailed'), 3000)
+        close()
+        return
+      }
+
+      const sizeMap = new Map(resolved.map((r) => [r.item.key, {
+        width: r.width,
+        height: r.height,
+      }]))
+      const layout = computeSuperBlockLayoutPositions(props.superBlockSession.layoutTree, sizeMap)
+      const artboardWidth = layout.artboardWidth || resolved[0].width
+      const artboardHeight = layout.artboardHeight || resolved[0].height
+
+      originalSize.value = {
+        width: artboardWidth,
+        height: artboardHeight,
+      }
+      const dialogSize = calculateDialogSize(artboardWidth, artboardHeight, window.innerWidth, window.innerHeight)
+      dialogWidth.value = `${dialogSize.width}px`
+      dialogHeight.value = `${dialogSize.height}px`
+
+      const resolvedByKey = new Map(resolved.map((r) => [r.item.key, r]))
+      const layerItems = layout.placements.map((p) => {
+        const loaded = resolvedByKey.get(p.item.key)!
+        return {
+          url: loaded.url,
+          name: p.item.name,
+          left: p.left,
+          top: p.top,
+          originX: 'center',
+          originY: 'center',
+          sourceAssetPath: p.item.sourcePath,
+        }
+      })
+
+      await nextTick()
+      if (token !== openSessionToken) return
+      cleanTuiSvgArtifacts()
+      resetHostViewport()
+      initEditor(layerItems[0].url, async () => {
+        if (token !== openSessionToken || !editorInstance) return
+        if (typeof editorInstance.loadImageLayers === 'function') {
+          await editorInstance.loadImageLayers(layerItems, {
+            artboardWidth,
+            artboardHeight,
+            reset: true,
+          })
+        }
+        cleanTuiSvgArtifacts()
+        resetHostViewport()
+      })
+      return
+    }
 
     let imageBlob: Blob | null = null
     let initialUrl = ''
@@ -338,16 +448,103 @@ watch(() => props.visible, async (newVal) => {
     // 打开链已被新会话顶替（快速关开）：丢弃本次解析结果，绝不写会话状态
     if (token !== openSessionToken) return
 
-    // 3. 加载二次编辑底图
+    // 3. 加载二次编辑底图（区分多图合成图还原与单图还原）
     if (meta) {
       isReEditMode.value = true
       reEditMetadata.value = meta
       originalStoragePath.value = meta.originalStoragePath
 
+      const savedImageLayers: IMultiLayerImageSpec[] | undefined = meta.vectorData?.imageLayers
+      if (Array.isArray(savedImageLayers) && savedImageLayers.length > 0) {
+        const layerSpecs = savedImageLayers.map((spec, idx) => ({
+          key: `reedit_layer_${idx}`,
+          name: spec.name,
+          sourceType: spec.sourceType,
+          sourcePath: spec.sourcePath,
+          assetName: spec.assetName,
+        }))
+        const {
+          resolved,
+          failed,
+        } = await resolveSuperBlockLayerInputs(layerSpecs)
+        if (token !== openSessionToken) {
+          resolved.forEach((r) => {
+            if (r.objectUrlToRevoke) URL.revokeObjectURL(r.objectUrlToRevoke)
+          })
+          return
+        }
+        for (const r of resolved) {
+          if (r.objectUrlToRevoke) activeObjectUrls.push(r.objectUrlToRevoke)
+        }
+        if (failed.length > 0) {
+          pushMsg(
+            t('editor.superblockPartialSkipped', {
+              count: failed.length,
+              names: failed.map((f) => f.name).join(', '),
+            }),
+            4000,
+          )
+        }
+        if (resolved.length > 0) {
+          const resolvedByKey = new Map(resolved.map((r) => [r.item.key, r]))
+          const artboardWidth = meta.canvasSize?.width || resolved[0].width
+          const artboardHeight = meta.canvasSize?.height || resolved[0].height
+          originalSize.value = {
+            width: artboardWidth,
+            height: artboardHeight,
+          }
+          const dialogSize = calculateDialogSize(artboardWidth, artboardHeight, window.innerWidth, window.innerHeight)
+          dialogWidth.value = `${dialogSize.width}px`
+          dialogHeight.value = `${dialogSize.height}px`
+
+          const layerItems = savedImageLayers
+            .map((spec, idx) => {
+              const loaded = resolvedByKey.get(`reedit_layer_${idx}`)
+              if (!loaded) return null
+              return {
+                url: loaded.url,
+                name: spec.name,
+                left: spec.left,
+                top: spec.top,
+                scaleX: spec.scaleX,
+                scaleY: spec.scaleY,
+                angle: spec.angle,
+                originX: spec.originX || 'center',
+                originY: spec.originY || 'center',
+                sourceAssetPath: spec.sourcePath,
+              }
+            })
+            .filter((item): item is NonNullable<typeof item> => item !== null)
+
+          await nextTick()
+          if (token !== openSessionToken) return
+          cleanTuiSvgArtifacts()
+          resetHostViewport()
+          initEditor(layerItems[0].url, async () => {
+            if (token !== openSessionToken || !editorInstance) return
+            if (typeof editorInstance.loadImageLayers === 'function') {
+              await editorInstance.loadImageLayers(layerItems, {
+                artboardWidth,
+                artboardHeight,
+                reset: true,
+              })
+            }
+            if (meta.vectorData) {
+              await applyVectorDataToTui(editorInstance, meta.vectorData)
+            }
+            cleanTuiSvgArtifacts()
+            resetHostViewport()
+          })
+          return
+        }
+      }
+
       // 尝试从隔离存储中读取干净原始底图
-      imageBlob = await readOriginalImage(meta.originalStoragePath)
-      if (!imageBlob) {
-        warn(`[ImageEditorDialog] 未能从隔离目录读取底图 ${meta.originalStoragePath}，尝试降级读取当前 assets`)
+      if (meta.originalStoragePath) {
+        imageBlob = await readOriginalImage(meta.originalStoragePath)
+        if (!imageBlob) {
+          warn(`[ImageEditorDialog] 未能从隔离目录读取底图 ${meta.originalStoragePath}，尝试降级读取当前 assets`)
+        }
       }
       if (token !== openSessionToken) return
     }
@@ -410,10 +607,7 @@ watch(() => props.visible, async (newVal) => {
       editorInstance.destroy()
       editorInstance = null
     }
-    if (activeObjectUrl) {
-      URL.revokeObjectURL(activeObjectUrl)
-      activeObjectUrl = null
-    }
+    revokeActiveObjectUrls()
     teardownEditorChrome()
   }
 })
@@ -425,10 +619,7 @@ onUnmounted(() => {
     editorInstance.destroy()
     editorInstance = null
   }
-  if (activeObjectUrl) {
-    URL.revokeObjectURL(activeObjectUrl)
-    activeObjectUrl = null
-  }
+  revokeActiveObjectUrls()
   teardownEditorChrome()
 })
 
@@ -445,7 +636,7 @@ async function waitForEditorImageLoaded(editor: any, maxWaitMs = 3000): Promise<
   return false
 }
 
-function initEditor(url: string, onReady?: () => Promise<void>) {
+function initEditor(url: string, onReady?: () => Promise<void>, options?: { skipInitialLoad?: boolean }) {
   if (!tuiEditorContainer.value) return
 
   if (editorInstance) {
@@ -469,10 +660,14 @@ function initEditor(url: string, onReady?: () => Promise<void>) {
 
   editorInstance = new ImageEditorConstructor(tuiEditorContainer.value, {
     includeUI: {
-      loadImage: {
-        path: url,
-        name: props.assetName,
-      },
+      ...(options?.skipInitialLoad
+        ? {}
+        : {
+            loadImage: {
+              path: url,
+              name: props.assetName,
+            },
+          }),
       theme: {
         // 默认暗色主题
         'common.bi.image': '',
@@ -501,9 +696,16 @@ function initEditor(url: string, onReady?: () => Promise<void>) {
   cleanTuiSvgArtifacts()
   resetHostViewport()
 
+  // 跳过初始单图加载时，initCanvas 不会自动触发 activeMenuEvent，需立即绑定工具栏事件
+  if (options?.skipInitialLoad && typeof editorInstance?.ui?.activeMenuEvent === 'function') {
+    editorInstance.ui.activeMenuEvent()
+  }
+
   if (onReady) {
     (async () => {
-      await waitForEditorImageLoaded(editorInstance)
+      if (!options?.skipInitialLoad) {
+        await waitForEditorImageLoaded(editorInstance)
+      }
       cleanTuiSvgArtifacts()
       resetHostViewport()
       try {
@@ -582,6 +784,7 @@ function buildSaveEditedPayload(dataUrl: string, vectorData: IVectorLayerData | 
     isReEditMode: isReEditMode.value,
     originalStoragePath: originalStoragePath.value,
     originalSize: originalSize.value,
+    ...(props.superBlockSession?.superBlockId ? { superBlockId: props.superBlockSession.superBlockId } : {}),
   }
 }
 

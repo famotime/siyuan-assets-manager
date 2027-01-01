@@ -3,6 +3,7 @@ import type {
   AssetInfo,
   BlockRef,
 } from './siyuan-db'
+import { insertBlock as defaultInsertBlock } from '../api'
 import {
   buildEditedAssetName,
   resolveRenameAssetName,
@@ -42,6 +43,8 @@ export interface SaveEditedAssetParams {
   originalSize?: { width: number, height: number }
   promptOnDeleteOriginal?: boolean
   onConfirmDelete?: (oldName: string, newName: string) => Promise<boolean>
+  /** 超级块多图编辑模式：保存为新资产并插入到该超级块下方，保留原超级块 */
+  superBlockId?: string
 }
 
 export interface SaveEditedAssetResult {
@@ -55,6 +58,8 @@ export interface SaveEditedAssetResult {
   updated: number
   isReEditable: boolean
   reEditBlockId?: string
+  insertedBlockId?: string
+  superBlockId?: string
 }
 
 export interface SaveEditedWorkflowDeps {
@@ -67,6 +72,7 @@ export interface SaveEditedWorkflowDeps {
   deleteAssetFile?: typeof defaultDeleteAssetFile
   saveAssetMetadata?: typeof defaultSaveAssetMetadataFile
   deleteAssetMetadata?: typeof defaultDeleteAssetMetadataFile
+  insertBlock?: typeof defaultInsertBlock
 }
 
 /**
@@ -90,6 +96,7 @@ export async function executeSaveEditedAssetWorkflow(
     originalSize,
     promptOnDeleteOriginal = false,
     onConfirmDelete,
+    superBlockId,
   } = params
 
   const saveAssetFile = deps.saveAssetFile || defaultSaveAssetFile
@@ -100,14 +107,83 @@ export async function executeSaveEditedAssetWorkflow(
   const deleteAssetFile = deps.deleteAssetFile || defaultDeleteAssetFile
   const saveAssetMetadata = deps.saveAssetMetadata || defaultSaveAssetMetadataFile
   const deleteAssetMetadata = deps.deleteAssetMetadata || defaultDeleteAssetMetadataFile
+  const insertBlock = deps.insertBlock || defaultInsertBlock
 
-  const newName = buildEditedAssetName(oldName)
+  const baseSeed = oldName && !/^https?:\/\//i.test(oldName) ? oldName : 'superblock-merged.png'
+  const newName = buildEditedAssetName(baseSeed)
   const blob = dataURLToBlob(dataUrl)
 
   // 1. 保存物理位图文件
   await saveAssetFile(blob, newName)
   // 新文件落盘即改变库存：目录缓存作废（缓存失效下沉到工作流层，UI 层约定不可靠）
   invalidateCatalogCache()
+
+  // 超级块多图模式分支：保留原超级块与原图片，将新合成图作为独立图片块插入到超级块紧邻下方
+  if (superBlockId) {
+    let insertedBlockId: string | undefined
+    let inserted = false
+    try {
+      const insertRes = await insertBlock(
+        'markdown',
+        `![${newName}](assets/${newName})`,
+        { previousID: superBlockId },
+      )
+      inserted = true
+      const opId = Array.isArray(insertRes)
+        ? insertRes?.[0]?.doOperations?.[0]?.id
+        : insertRes?.doOperations?.[0]?.id
+      if (typeof opId === 'string' && opId) {
+        insertedBlockId = opId
+      }
+
+      const hasMultiLayerVector = Array.isArray(vectorData?.imageLayers) && vectorData.imageLayers.length > 0
+      const hasObjects = Array.isArray(vectorData?.objects) && vectorData.objects.length > 0
+      if (hasMultiLayerVector || hasObjects) {
+        const metadata: IAssetReEditMetadata = {
+          version: 1,
+          originalStoragePath: '',
+          renderedAssetName: newName,
+          canvasSize: {
+            width: originalSize?.width || 800,
+            height: originalSize?.height || 600,
+          },
+          compressed: false,
+          vectorData: vectorData || { objects: [] },
+          updatedAt: Date.now(),
+        }
+        try {
+          await saveAssetMetadata(newName, metadata)
+        } catch (sidecarErr) {
+          error('[asset-workflow] 保存多图模式 Sidecar 元数据失败:', sidecarErr)
+        }
+      }
+    } catch (err) {
+      if (!inserted) {
+        try {
+          await deleteAssetFile(newName)
+          warn(`[asset-workflow] 插入超级块下方失败，已清理孤儿新文件: ${newName}`)
+        } catch (cleanupErr) {
+          error(`[asset-workflow] 孤儿新文件清理失败，磁盘残留: ${newName}`, cleanupErr)
+        }
+      }
+      throw err
+    }
+
+    return {
+      success: true,
+      newName,
+      targetBlockCount: insertedBlockId ? 1 : 0,
+      originalPathSaved: '',
+      deletedOld: false,
+      references: [],
+      size: blob.size,
+      updated: Date.now(),
+      isReEditable: Array.isArray(vectorData?.imageLayers) && vectorData.imageLayers.length > 0,
+      reEditBlockId: insertedBlockId,
+      insertedBlockId,
+      superBlockId,
+    }
+  }
 
   // refsReplaced：引用是否已切换到新文件名。切换前任何一步失败都必须清理
   // 孤儿新文件——重试会生成新时间戳文件名，残留文件将永久失联
@@ -150,8 +226,9 @@ export async function executeSaveEditedAssetWorkflow(
 
     // 4. 处理原始底图持久化与块自定义属性 custom-asset-reedit
     finalOriginalPath = originalStoragePath || ''
+    const hasMultiLayerVector = Array.isArray(vectorData?.imageLayers) && vectorData.imageLayers.length > 0
     if (targetBlockIds.size > 0) {
-      if (!finalOriginalPath) {
+      if (!finalOriginalPath && !hasMultiLayerVector) {
         try {
           const originalBlob = await readAssetFile(oldName)
           if (originalBlob) {
@@ -162,7 +239,7 @@ export async function executeSaveEditedAssetWorkflow(
         }
       }
 
-      if (finalOriginalPath) {
+      if (finalOriginalPath || hasMultiLayerVector) {
         const metadata: IAssetReEditMetadata = {
           version: 1,
           originalStoragePath: finalOriginalPath,
@@ -221,7 +298,7 @@ export async function executeSaveEditedAssetWorkflow(
     references: updatedReferences,
     size: blob.size,
     updated: Date.now(),
-    isReEditable: Boolean(finalOriginalPath),
+    isReEditable: Boolean(finalOriginalPath) || (Array.isArray(vectorData?.imageLayers) && vectorData.imageLayers.length > 0),
     reEditBlockId: firstBlockId,
   }
 }

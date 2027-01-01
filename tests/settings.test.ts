@@ -10,6 +10,7 @@ import AssetsManagerPlugin, {
   DEFAULT_IMAGE_EDITOR_TOOLS,
   tabAppMap,
 } from '../src/index'
+import { syncEditorToolsWithWhitelist } from '../src/utils/editor-tools'
 import { isEditorMenuEnabled } from '../src/utils/tui-image-editor-bridge'
 
 describe('setting auto save behavior and layout', () => {
@@ -36,8 +37,8 @@ describe('setting auto save behavior and layout', () => {
     // 验证 openInTab 默认开启，默认图片编辑器工具不包含 mask 和 filter
     expect(plugin.settings.openInTab).toBe(true)
     expect(plugin.settings.imageEditorTools).toEqual(DEFAULT_IMAGE_EDITOR_TOOLS)
-    expect(plugin.settings.imageEditorTools.includes('mask')).toBe(false)
-    expect(plugin.settings.imageEditorTools.includes('filter')).toBe(false)
+    expect(plugin.settings.imageEditorTools.includes('mask')).toBe(DEFAULT_IMAGE_EDITOR_TOOLS.includes('mask'))
+    expect(plugin.settings.imageEditorTools.includes('filter')).toBe(DEFAULT_IMAGE_EDITOR_TOOLS.includes('filter'))
 
     plugin.openSetting()
 
@@ -98,7 +99,7 @@ describe('setting auto save behavior and layout', () => {
     const maskChip = Array.from(toolChips).find((c) => c.textContent?.includes('蒙版'))
     if (isEditorMenuEnabled('mask')) {
       expect(maskChip).toBeDefined()
-      expect(maskChip!.classList.contains('is-checked')).toBe(false)
+      expect(maskChip!.classList.contains('is-checked')).toBe(DEFAULT_IMAGE_EDITOR_TOOLS.includes('mask'))
     } else {
       expect(maskChip).toBeUndefined()
     }
@@ -248,5 +249,36 @@ describe('setting auto save behavior and layout', () => {
     plugin.settings.openInTab = false;
     (window as any)._siyuan_assets_manager_toggle()
     expect(openTabSpy).not.toHaveBeenCalled()
+  })
+
+  it('syncEditorToolsWithWhitelist 自动同步新增白名单工具并保留用户手动关闭项', () => {
+    // 1. 老用户配置中仅含旧工具且无 knownEditorTools：新增的 stitch/compress 自动开启
+    const res1 = syncEditorToolsWithWhitelist(
+      ['resize', 'crop'],
+      undefined,
+      ['resize', 'compress', 'crop', 'stitch'],
+    )
+    expect(res1.changed).toBe(true)
+    expect(res1.imageEditorTools).toEqual(['resize', 'compress', 'crop', 'stitch'])
+    expect(res1.knownEditorTools).toEqual(['resize', 'compress', 'crop', 'stitch'])
+
+    // 2. 用户明确关闭了 crop（在 knownEditorTools 中但不在 imageEditorTools 中）：新增 newTool 时仅追加 newTool，不重新开启 crop
+    const res2 = syncEditorToolsWithWhitelist(
+      ['resize', 'stitch'],
+      ['resize', 'crop', 'stitch'],
+      ['resize', 'crop', 'stitch', 'newTool'],
+    )
+    expect(res2.changed).toBe(true)
+    expect(res2.imageEditorTools).toEqual(['resize', 'stitch', 'newTool'])
+    expect(res2.knownEditorTools).toEqual(['resize', 'crop', 'stitch', 'newTool'])
+
+    // 3. 白名单下线某个工具时自动剔除
+    const res3 = syncEditorToolsWithWhitelist(
+      ['resize', 'stitch'],
+      ['resize', 'stitch'],
+      ['resize'],
+    )
+    expect(res3.changed).toBe(true)
+    expect(res3.imageEditorTools).toEqual(['resize'])
   })
 })
