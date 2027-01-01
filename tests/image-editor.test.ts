@@ -882,6 +882,145 @@ describe('image editor helpers', () => {
       expect(result.vectorData?.imageLayers).toHaveLength(2)
     })
 
+    it('exportEditorCanvasDataUrl 在单图画板裁剪（UPDATE_ARTBOARD）后应按裁剪后 artboard 区域导出而非整张原图', () => {
+      const toDataURL = vi.fn().mockReturnValue('data:image/png;base64,CROPPED_ARTBOARD')
+      const mockBgImage = {
+        type: 'image',
+        isBaseLayer: true,
+        width: 1000,
+        height: 800,
+        scaleX: 1,
+        scaleY: 1,
+        getBoundingRect: () => ({
+          left: -150,
+          top: -100,
+          width: 1000,
+          height: 800,
+        }),
+      }
+      const mockCanvas = {
+        backgroundImage: null,
+        getObjects: () => [mockBgImage],
+        toDataURL: vi.fn(),
+      }
+      const mockEditor = {
+        toDataURL,
+        _graphics: {
+          getCanvas: () => mockCanvas,
+          getArtboard: () => ({
+            width: 320,
+            height: 240,
+          }),
+        },
+      }
+
+      const res = exportEditorCanvasDataUrl(mockEditor, {
+        width: 1000,
+        height: 800,
+      })
+      expect(toDataURL).toHaveBeenCalledWith({
+        left: 0,
+        top: 0,
+        width: 320,
+        height: 240,
+        multiplier: 1,
+        format: 'png',
+        quality: 1,
+      })
+      expect(res).toBe('data:image/png;base64,CROPPED_ARTBOARD')
+    })
+
+    it('exportEditorCanvasDataUrl 在单图 Resize 调整大小后应按调整后的 artboard 尺寸导出而非还原回原图尺寸', () => {
+      let passedOptions: any = null
+      const mockBgImage = {
+        type: 'image',
+        isBaseLayer: true,
+        width: 800,
+        height: 600,
+        scaleX: 0.5,
+        scaleY: 0.5,
+        getBoundingRect: () => ({
+          left: 0,
+          top: 0,
+          width: 400,
+          height: 300,
+        }),
+      }
+      const mockCanvas = {
+        backgroundImage: null,
+        getObjects: () => [mockBgImage],
+        toDataURL: (opts: any) => {
+          passedOptions = opts
+          return 'data:image/png;base64,RESIZED'
+        },
+      }
+      const mockEditor = {
+        _graphics: {
+          getCanvas: () => mockCanvas,
+          getArtboard: () => ({
+            width: 400,
+            height: 300,
+          }),
+        },
+      }
+
+      const res = exportEditorCanvasDataUrl(mockEditor, {
+        width: 800,
+        height: 600,
+      })
+      expect(res).toBe('data:image/png;base64,RESIZED')
+      expect(passedOptions).toEqual({
+        left: 0,
+        top: 0,
+        width: 400,
+        height: 300,
+        multiplier: 1,
+        format: 'png',
+        quality: 1,
+      })
+    })
+
+    it('prepareCanvasExport 在单图 Compress 压缩后无标注时应直接保留压缩后的 JPEG dataUrl', async () => {
+      const compressedJpeg = 'data:image/jpeg;base64,/9j/4AAQSkZJRg=='
+      const mockBgImage = {
+        type: 'image',
+        isBaseLayer: true,
+        width: 800,
+        height: 600,
+        scaleX: 1,
+        scaleY: 1,
+        getSrc: () => compressedJpeg,
+        getBoundingRect: () => ({
+          left: 0,
+          top: 0,
+          width: 800,
+          height: 600,
+        }),
+      }
+      const mockCanvas = {
+        backgroundImage: null,
+        getObjects: () => [mockBgImage],
+        toDataURL: vi.fn(),
+      }
+      const mockEditor = {
+        stopDrawingMode: vi.fn(),
+        _graphics: {
+          getCanvas: () => mockCanvas,
+          getArtboard: () => ({
+            width: 800,
+            height: 600,
+          }),
+        },
+      }
+
+      const result = await prepareCanvasExport(mockEditor, {
+        width: 800,
+        height: 600,
+      })
+      expect(result.dataUrl).toBe(compressedJpeg)
+      expect(mockCanvas.toDataURL).not.toHaveBeenCalled()
+    })
+
     it('prepareCanvasExport survives exitEditing failures and still returns export data', async () => {
       stubControllableImage()
       vi.useFakeTimers()

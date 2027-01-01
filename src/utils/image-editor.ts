@@ -361,6 +361,74 @@ export function isMultiLayerEditorCanvas(editorInstance: any): boolean {
 }
 
 /**
+ * 解析当前单图模式下的真实目标导出尺寸：
+ * 若用户通过 Resize 工具将底图与画板同步缩放至新尺寸，则以新画板尺寸为准，避免被还原回 originalSize。
+ */
+export function resolveExportTargetSize(
+  editorInstance: any,
+  originalSize: ImageSize,
+): ImageSize {
+  const graphics = editorInstance?._graphics
+  const fabricCanvas = graphics?.getCanvas ? graphics.getCanvas() : null
+  const artboard = graphics?.getArtboard?.()
+  if (!fabricCanvas || !artboard || !(artboard.width > 0) || !(artboard.height > 0)) {
+    return originalSize
+  }
+
+  const canvasObjects = fabricCanvas.getObjects ? fabricCanvas.getObjects() : []
+  const bgImage =
+    fabricCanvas.backgroundImage
+    || canvasObjects.find((obj: any) => obj?.isBaseLayer && obj?.type === 'image')
+    || canvasObjects.find((obj: any) => obj?.type === 'image')
+    || null
+
+  if (!bgImage) return originalSize
+
+  const unrotatedW = (bgImage.width || 0) * (bgImage.scaleX || 1)
+  const unrotatedH = (bgImage.height || 0) * (bgImage.scaleY || 1)
+  const isResizedToArtboard =
+    (Math.abs((bgImage.scaleX || 1) - 1) > 0.001 || Math.abs((bgImage.scaleY || 1) - 1) > 0.001)
+    && Math.abs(unrotatedW - artboard.width) <= 2
+    && Math.abs(unrotatedH - artboard.height) <= 2
+
+  if (isResizedToArtboard) {
+    return {
+      width: Math.round(artboard.width),
+      height: Math.round(artboard.height),
+    }
+  }
+
+  return originalSize
+}
+
+function resolveCompressedDataUrlIfIntact(
+  bgImage: any,
+  annotationCount: number,
+  isArtboardCropped: boolean,
+): { directDataUrl?: string, format?: 'jpeg' | 'webp' } {
+  const src: string =
+    (typeof bgImage?.getSrc === 'function' ? bgImage.getSrc() : '')
+    || bgImage?._element?.src
+    || bgImage?.src
+    || ''
+  if (!src.startsWith('data:image/')) {
+    return {}
+  }
+
+  const mime = extractDataUrlMime(src)
+  if (annotationCount === 0 && !isArtboardCropped && !(bgImage?.angle)) {
+    return { directDataUrl: src }
+  }
+  if (mime === 'image/jpeg') {
+    return { format: 'jpeg' }
+  }
+  if (mime === 'image/webp') {
+    return { format: 'webp' }
+  }
+  return {}
+}
+
+/**
  * 直接从 TUI Image Editor / Fabric Canvas 按 100% 原始比例且无空白背景导出 DataURL
  */
 export function exportEditorCanvasDataUrl(
@@ -422,8 +490,57 @@ export function exportEditorCanvasDataUrl(
         }
       }
 
+      const artboard = graphics?.getArtboard?.()
+      const isArtboardCropped =
+        !fabricCanvas.backgroundImage
+        && artboard
+        && artboard.width > 0
+        && artboard.height > 0
+        && (
+          bgRect.left < -0.5
+          || bgRect.top < -0.5
+          || bgRect.left + bgRect.width > artboard.width + 0.5
+          || bgRect.top + bgRect.height > artboard.height + 0.5
+        )
+
+      const effectiveTargetSize = resolveExportTargetSize(editorInstance, originalSize)
+      const sourceScale = bgImage
+        ? resolveExportSourceScale(bgImage, bgRect, effectiveTargetSize)
+        : undefined
+
       const allObjects = fabricCanvas.getObjects ? fabricCanvas.getObjects() : []
       const annotationObjects = allObjects.filter((obj: any) => obj !== bgImage && obj?.type !== 'cropzone')
+      const compressedHint = bgImage
+        ? resolveCompressedDataUrlIfIntact(bgImage, annotationObjects.length, Boolean(isArtboardCropped))
+        : {}
+
+      if (compressedHint.directDataUrl) {
+        return compressedHint.directDataUrl
+      }
+
+      const exportFormat = compressedHint.format || 'png'
+      const exportQuality = exportFormat === 'png' ? 1 : 0.92
+
+      if (isArtboardCropped) {
+        const multiplier = sourceScale && sourceScale > 0 ? 1 / sourceScale : 1
+        const exportOptions = {
+          left: 0,
+          top: 0,
+          width: artboard.width,
+          height: artboard.height,
+          multiplier,
+          format: exportFormat,
+          quality: exportQuality,
+        }
+        if (typeof editorInstance.toDataURL === 'function') {
+          const croppedUrl = editorInstance.toDataURL(exportOptions)
+          if (croppedUrl) {
+            return croppedUrl
+          }
+        }
+        return fabricCanvas.toDataURL(exportOptions)
+      }
+
       const objectBounds: BoundingBox[] = annotationObjects.map((obj: any) => {
         if (typeof obj.getBoundingRect === 'function') {
           return obj.getBoundingRect(true, true)
@@ -436,10 +553,7 @@ export function exportEditorCanvasDataUrl(
         }
       })
 
-      const sourceScale = bgImage
-        ? resolveExportSourceScale(bgImage, bgRect, originalSize)
-        : undefined
-      const bounds = calculateCanvasExportBounds(bgRect, objectBounds, originalSize, sourceScale)
+      const bounds = calculateCanvasExportBounds(bgRect, objectBounds, effectiveTargetSize, sourceScale)
 
       return fabricCanvas.toDataURL({
         left: bounds.left,
@@ -447,8 +561,8 @@ export function exportEditorCanvasDataUrl(
         width: bounds.width,
         height: bounds.height,
         multiplier: bounds.multiplier,
-        format: 'png',
-        quality: 1,
+        format: exportFormat,
+        quality: exportQuality,
       })
     }
   } catch (e) {
@@ -651,6 +765,12 @@ export async function trimAndScaleDataUrl(
   originalSize: ImageSize,
 ): Promise<string> {
   if (!dataUrl || !originalSize || originalSize.width <= 0 || originalSize.height <= 0) {
+    return dataUrl
+  }
+
+  // 无透明通道格式（JPEG/WebP）无需透明像素切边，直接保留原编码结果防止被重编码为无损 PNG 膨胀
+  const mime = extractDataUrlMime(dataUrl)
+  if (mime === 'image/jpeg' || mime === 'image/webp') {
     return dataUrl
   }
 
@@ -864,9 +984,12 @@ export async function prepareCanvasExport(
   // 3. 抽取纯矢量标注图层
   const vectorData = extractVectorDataFromTui(editorInstance)
   const isMultiLayer = isMultiLayerEditorCanvas(editorInstance)
+  const effectiveTargetSize = isMultiLayer
+    ? originalSize
+    : resolveExportTargetSize(editorInstance, originalSize)
 
-  // 4. 导出位图（多图模式按当前 artboard 1:1 导出，单图模式按原图物理比例还原）
-  let dataUrl = exportEditorCanvasDataUrl(editorInstance, originalSize)
+  // 4. 导出位图（多图模式按当前 artboard 1:1 导出，单图模式按目标分辨率导出）
+  let dataUrl = exportEditorCanvasDataUrl(editorInstance, effectiveTargetSize)
   if (!dataUrl) {
     const rawDataUrl = typeof editorInstance.toDataURL === 'function' ? editorInstance.toDataURL() : ''
     if (isMultiLayer) {
@@ -876,13 +999,13 @@ export async function prepareCanvasExport(
       try {
         currentImgSize = typeof editorInstance.getImageSize === 'function' ? editorInstance.getImageSize() : null
       } catch (e) {}
-      dataUrl = await adjustDataUrlResolution(rawDataUrl, originalSize, currentImgSize)
+      dataUrl = await adjustDataUrlResolution(rawDataUrl, effectiveTargetSize, currentImgSize)
     }
   }
 
-  // 5. 单图模式执行 Alpha 像素切边与 100% 原始比例重采样；多图拼接模式保留完整画布结果
+  // 5. 单图模式执行 Alpha 像素切边与目标比例重采样；多图拼接模式保留完整画布结果
   if (!isMultiLayer) {
-    dataUrl = await trimAndScaleDataUrl(dataUrl, originalSize)
+    dataUrl = await trimAndScaleDataUrl(dataUrl, effectiveTargetSize)
   }
 
   return {
