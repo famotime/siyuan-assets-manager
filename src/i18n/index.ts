@@ -61,7 +61,7 @@ export function getUiLang(): string {
   return lang || 'zh-CN'
 }
 
-/** 宿主界面是否为中文（zh-CN / zh_TW 等均视为中文） */
+/** 宿主界面是否为中文（zh-CN / zh_TW 等均视为中文，忽略大小写） */
 export function isZhUi(): boolean {
-  return getUiLang().startsWith('zh')
+  return getUiLang().toLowerCase().startsWith('zh')
 }

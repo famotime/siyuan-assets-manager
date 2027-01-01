@@ -93,6 +93,22 @@ export function getImageEditor(): any {
 }
 
 /**
+ * 获取 tui-image-editor 内置的简体中文语言包。
+ * 宿主 tui-locale-zh.ts 基于此对象叠加差异覆盖，避免词条不同步。
+ */
+export function getEditorLocaleZhCN(): Record<string, string> {
+  try {
+    const Editor = getImageEditor()
+    if (Editor?.localeZhCN && typeof Editor.localeZhCN === 'object') {
+      return Editor.localeZhCN
+    }
+  } catch {
+    // 非完整运行时或单测环境下安全降级为空对象
+  }
+  return {}
+}
+
+/**
  * 查询 tui-image-editor 构建期 Feature Flags 是否启用了指定工具菜单
  */
 export function isEditorMenuEnabled(menuName: string): boolean {

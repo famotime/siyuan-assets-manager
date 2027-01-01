@@ -58,14 +58,39 @@ describe('i18n dictionaries', () => {
 })
 
 describe('tui image editor locale', () => {
-  const layerKeys = [
+  const toolbarAndPanelKeys = [
     'Layers',
     'Add Image',
     'Stitch',
     'Fit Canvas',
     'Horizontal Stitch',
     'Vertical Stitch',
+    'Size Mode',
+    'Scale to Fit',
+    'Crop Short Edge',
+    'Keep Original',
+    'Trim',
+    'Trim to Short Edge',
+    'Trim excess width to {size}px',
+    'Trim excess height to {size}px',
+    'Align images to overlap first',
+    'Images are already aligned',
+    'Border',
+    'Border Color',
+    'Align',
+    'Selected layers',
+    'All images',
+    'Need at least 2 images',
     'Canvas',
+    'Artboard',
+    'Current',
+    'Cropping',
+    'Resizing',
+    'Vintage',
+    'Merge',
+    'No history yet',
+    'No layers yet',
+    'Release to add as new layer',
     'Edit Canvas Size',
     'Collapse',
     'Expand Layers',
@@ -90,8 +115,8 @@ describe('tui image editor locale', () => {
     'Background',
   ]
 
-  it('provides Chinese copy for the layer panel when the host UI is Chinese', () => {
-    for (const key of layerKeys) {
+  it('provides Chinese copy for toolbar and layer panel when the host UI is Chinese', () => {
+    for (const key of toolbarAndPanelKeys) {
       const value = localeZhCN[key]
       expect(value, key).toEqual(expect.any(String))
       expect(value.length, key).toBeGreaterThan(0)
@@ -173,6 +198,11 @@ describe('language detection', () => {
 
   it('maps zh-CN host language to Chinese UI', () => {
     setLang('zh-CN')
+    expect(isZhUi()).toBe(true)
+  })
+
+  it('handles uppercase zh language codes case-insensitively', () => {
+    setLang('ZH-CN')
     expect(isZhUi()).toBe(true)
   })
 })

@@ -412,7 +412,9 @@ watch(() => props.visible, async (newVal) => {
       initEditor(layerItems[0].url, async () => {
         if (token !== openSessionToken || !editorInstance) return
         if (typeof editorInstance.loadImageLayers === 'function') {
-          await editorInstance.loadImageLayers(layerItems, {
+          // tui-image-editor 按传入顺序压入 canvas 栈（底→顶），而图层面板与拼图工具按栈顶→栈底顺序读取；
+          // 因此反转入栈顺序，确保图层面板及再次横向/纵向拼接时保持超级块原有的排列顺序。
+          await editorInstance.loadImageLayers([...layerItems].reverse(), {
             artboardWidth,
             artboardHeight,
             reset: true,
